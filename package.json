@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
@@ -42,7 +42,7 @@
           ]
         }
       ],
-      "icon": "assets/tray.png"
+      "icon": "assets/icon.ico"
     },
     "mac": {
       "target": [

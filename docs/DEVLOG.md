@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-09, version 1.9.1
+
+- New, cuter app and menu bar icons, drawn in `assets/source`
+  (`npx electron tools/make_icons.js` redraws every size)
+- `npm audit fix`: cleared the critical `cross-spawn` warning. `tar` (high, build tool only)
+  stays: its fix is only in tar 8, which electron-builder does not accept yet
+
 ## 2026-12-09, version 1.9.0
 
 - Head reshaped toward a real orca: blunt rounded snout, slimmer tapered chin, smoother
