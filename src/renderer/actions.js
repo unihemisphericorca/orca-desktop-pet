@@ -61,10 +61,11 @@ export const ACTIONS = {
   },
 
   // the menu's Spyhop: she dives out of sight, then spyhops up from the bottom edge, huge and
-  // side-on, showing only her front half or less, and holds you in her eye like prey. Only from the menu: on her own she does the small spyhop
+  // side-on, showing only her front half or less, and holds you in her eye like prey. Then she
+  // slides back down tail first, as orcas do, and swims in again from the side. Only from the menu: on her own she does the small spyhop
   // above, so nothing looms up unasked.
   stalk: {
-    dur: 15,
+    dur: 17,
     begin(a, o) { setUp(a, o); a.offscreen = true; },
     step(a, o, t) {
       if (t < 3.4) {                                   // down and gone
@@ -85,9 +86,11 @@ export const ACTIONS = {
         a.up = o.H() + a.len * 0.1;                    // about 40% of her shows above the edge
       }
       o.pose.speed = 4;
-      if (t < 12.8) {
+      if (t < 13.6) {
         const stare = smooth((t - 6) / 1.2) * (1 - smooth((t - 10.6) / 0.6));
-        const rise = smooth((t - 3.4) / 3) * (1 - smooth((t - 11) / 1.8));
+        // back down the way she came: still upright, tail first, gathering way as she slips under
+        const down = Math.max(0, Math.min(1, (t - 11) / 2.4));
+        const rise = smooth((t - 3.4) / 3) * (1 - down * down);
         // slow to surface, then creeping a little higher while she watches
         o.pose.y = lerp(a.below, a.up, rise) - smooth((t - 6.4) / 4.2) * rise * o.H() * 0.025;
         a.depth = -4;
@@ -99,15 +102,19 @@ export const ACTIONS = {
         a.swing = 0.5;
         return;
       }
-      if (once(a, t, 12.8)) {                          // her usual size again, from below
+      if (once(a, t, 13.6)) {                          // her usual size again, off to one side
         o.pose.depth = 0.3;
-        o.pose.pitch = 0.5;
-        a.below = o.H() + o.size();
-        o.pose.x = o.W() / 2;
+        o.pose.pitch = 0;
+        o.pose.yaw = a.dir * Math.PI / 2;
+        a.from = o.W() / 2 - a.dir * (o.W() / 2 + o.size() * 0.7);
+        a.to = o.W() / 2 - a.dir * (o.W() / 2 - o.halfLen() - 140);
+        o.pose.y = o.H() * 0.6;
+        o.pose.x = a.from;
       }
       a.depth = 0.3;
+      a.yaw = a.dir * Math.PI / 2;
       o.pose.speed = 55;
-      o.pose.y = lerp(a.below, o.H() * 0.65, smooth((t - 12.8) / 2.2));
+      o.pose.x = lerp(a.from, a.to, smooth((t - 13.6) / 3.4));
     }
   },
 

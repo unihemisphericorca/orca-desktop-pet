@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.12.1
+
+- After the stare she reverses down tail first, then swims back in from the side
+
 ## 2026-12-09, version 1.12.0
 
 - Menu Spyhop is now a stare: she dives away, rises huge from the bottom edge showing only her
