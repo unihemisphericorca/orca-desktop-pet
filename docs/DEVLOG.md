@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.12.2
+
+- The whale emoji in the Spotify messages is now the orca emoji
+
 ## 2026-12-09, version 1.12.1
 
 - After the stare she reverses down tail first, then swims back in from the side

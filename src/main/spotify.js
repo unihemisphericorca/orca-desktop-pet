@@ -130,7 +130,7 @@ class Spotify {
       res.end(`<!doctype html><meta charset="utf-8">
         <body style="font:16px system-ui;background:#0b1a24;color:#dfefff;display:grid;place-items:center;height:100vh;margin:0">
         <div style="text-align:center">
-          <div style="font-size:44px">${code && !err ? '🐋' : '⚠️'}</div>
+          <div style="font-size:44px">${code && !err ? '🫍' : '⚠️'}</div>
           <h2 style="margin:12px 0 6px">${code && !err ? 'Orca is connected' : 'Authorisation failed'}</h2>
           <p style="opacity:.7">You can close this tab and go back to the desktop.</p>
         </div></body>`);

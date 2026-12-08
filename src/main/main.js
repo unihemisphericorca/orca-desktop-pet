@@ -521,7 +521,7 @@ app.whenReady().then(() => {
             });
           } else {
             if (rebuildTrayMenu) rebuildTrayMenu();
-            dialog.showMessageBox({ type: 'info', title: 'Spotify connected', message: 'She can see your music now 🐋' });
+            dialog.showMessageBox({ type: 'info', title: 'Spotify connected', message: 'She can see your music now 🫍' });
           }
         }
       },
