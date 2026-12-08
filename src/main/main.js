@@ -7,7 +7,7 @@
 //     EXCEPT when the cursor is over the orca, where we turn the flag off again.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog, globalShortcut, powerMonitor } = require('electron');
 const { Spotify } = require('./spotify');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
@@ -15,6 +15,14 @@ function log(...a) {
     fs.appendFileSync(path.join(dataDir(), 'orca.log'),
       new Date().toISOString() + ' ' + a.join(' ') + '\n');
   } catch (e) { /* logging must never break the pet */ }
+}
+
+// start a fresh log once it passes 200 KB, so it never grows without limit
+function trimLog() {
+  try {
+    const file = path.join(dataDir(), 'orca.log');
+    if (fs.statSync(file).size > 200 * 1024) fs.truncateSync(file, 0);
+  } catch (e) { /* no log yet */ }
 }
 
 let win = null;
@@ -40,22 +48,28 @@ const SKIN_MENU = [
   ['realistic', 'Realistic'],
   ['skeleton', 'Skeleton'],
   ['hologram', 'Hologram'],
-  ['particles', 'Particle hologram'],
-  ['wireframe', 'Wireframe hologram'],
   ['ascii', 'ASCII code']
 ];
-// what the Actions menu offers (null draws a divider)
+// what the Actions menu offers, grouped
 const ACTION_MENU = [
-  ['hello', 'Say hello'], null,
-  ['breathe', 'Breathe (blow)'], ['spyhop', 'Spyhop (look around)'], ['breach', 'Breach'],
-  ['porpoise', 'Porpoise'], ['tailslap', 'Tail slap'], ['roll', 'Barrel roll'], ['bellyup', 'Belly-up swim'], null,
-  ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], null,
-  ['nap', 'Nap (half-brain sleep)'], ['circle', 'Swim in circles'], ['far', 'Swim far away'],
-  ['close', 'Come close'], ['corner', 'Rest in a corner'], ['screen', 'Swim to the other screen']
+  ['Swim', [['explore', 'Explore'], ['sprint', 'Sprint'], ['glide', 'Glide'], ['circle', 'Circle'],
+    ['figure8', 'Figure-eight'], ['dive', 'Dive'], ['ascend', 'Ascend'], ['porpoise', 'Porpoise'],
+    ['breathe', 'Breathe'], ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], ['far', 'Swim far away'],
+    ['close', 'Come close'], ['screen', 'Swim to the other screen']]],
+  ['Tricks', [['roll', 'Barrel roll'], ['doubleroll', 'Double spin'], ['corkscrew', 'Corkscrew'],
+    ['backflip', 'Backflip'], ['frontflip', 'Frontflip'], ['breach', 'Breach'], ['tailslap', 'Tail slap'],
+    ['spyhop', 'Spyhop'], ['bellyup', 'Belly-up'], ['dance', 'Dance']]],
+  ['Expressions', [['hello', 'Say hello'], ['greet', 'Greet (nod)'], ['happy', 'Happy'], ['shy', 'Shy'],
+    ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk']]],
+  ['Rest', [['corner', 'Rest in a corner'], ['float', 'Float'], ['nap', 'Nap (half-brain sleep)'],
+    ['stretch', 'Stretch'], ['wake', 'Wake up']]]
 ];
 let skin = 'realistic';      // saved in settings.json so it survives a restart
 const PERF_MENU = [['eco', 'Eco (lowest use)'], ['balanced', 'Balanced'], ['smooth', 'Smooth']];
 let perf = 'balanced';
+let moods = true;            // nap at night, dance to music, greet you when you return
+let hidden = false;
+const HIDE_KEYS = 'Control+Alt+O';     // on a Mac: Control + Option + O
 let trayMenu = null;         // also opened by right-clicking the orca
 const settingsFile = () => path.join(dataDir(), 'settings.json');
 function loadSettings() {
@@ -63,11 +77,43 @@ function loadSettings() {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
     if (SKIN_MENU.some(([id]) => id === saved.skin)) skin = saved.skin;
     if (PERF_MENU.some(([id]) => id === saved.perf)) perf = saved.perf;
+    if (typeof saved.moods === 'boolean') moods = saved.moods;
   } catch (e) { /* first run */ }
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf }, null, 2)); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods }, null, 2)); }
   catch (e) { log('could not save settings', String(e)); }
+}
+// hide or show her instantly, from the menu or the keyboard shortcut
+function setHidden(on) {
+  hidden = on;
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('paused', on);          // stop rendering while hidden
+  if (on) { closeMirror(); win.hide(); } else win.showInactive();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function chooseMoods(on) {
+  moods = on;
+  if (win && !win.isDestroyed()) win.webContents.send('moods', on);
+  saveSettings();
+}
+
+// say hello when you come back after five minutes away
+function watchForReturn() {
+  let away = false;
+  setInterval(() => {
+    const idle = powerMonitor.getSystemIdleTime();      // seconds since any key or mouse
+    if (idle >= 300) away = true;
+    else if (away && idle < 6) {
+      away = false;
+      if (moods && !hidden) sendAction('greet');
+    }
+  }, 4000);
+}
+
+function sendAction(id) {
+  if (win && !win.isDestroyed()) win.webContents.send('action', id);
 }
 function chooseSkin(id) {
   skin = id;
@@ -204,25 +250,16 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('skin', skin);
     win.webContents.send('perf', perf);
+    win.webContents.send('moods', moods);
     sendScreens();
   });
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
   win.webContents.on('render-process-gone', (_e, d) => log('RENDER GONE', JSON.stringify(d)));
-  win.webContents.on('console-message', (_e, level, message) => log('RENDERER', level, message));
+  win.webContents.on('console-message', (_e, level, message) => { if (level >= 2) log('RENDERER', message); });
 
   win.showInactive();          // appear without stealing focus
 
-  // Self-check screenshot: only while developing. In a packaged build it wrote into the
-  // read-only asar and did nothing but waste a capture on every launch.
-  if (!app.isPackaged && process.env.ORCA_DEBUG) {
-    setTimeout(() => {
-      win.webContents.capturePage().then((img) => {
-        fs.writeFileSync(path.join(ROOT, 'shot-window.png'), img.toPNG());
-        log('captured own window', JSON.stringify(img.getSize()));
-      }).catch((e) => log('capture failed', String(e)));
-    }, 2500);
-  }
   // Screenshot mode: ORCA_SHOT=1 renders one promo frame with a backdrop and the card open.
   if (process.env.ORCA_SHOT) {
     win.webContents.on('did-finish-load', () => {
@@ -240,49 +277,6 @@ function createWindow() {
     });
   }
 
-  // Test harness: ORCA_TEST=1 drives the click interaction and captures each phase, so the
-  // behaviour can be verified with real frames instead of "it should work".
-  if (process.env.ORCA_TEST) {
-    const shots = [
-      [500, "motionA", "__orca.freeze(true); __orca.setHeading(Math.PI)"],
-      [640, "motionB", null],
-      [700, "measure", "console.log('YAW_MEASURE ' + JSON.stringify(__orca.measureYaw()))"],
-      [980, "shadowbg", "__orca.setBackdrop(true)"],
-      [1100, "shadowshot", null],
-      [1400, "shadowoff", "__orca.setBackdrop(false)"],
-      [1200, "h0", "__orca.freeze(true); __orca.setHeading(0)"],
-      [1200, "h90", "__orca.setHeading(Math.PI/2)"],
-      [1700, "h180", "__orca.setHeading(Math.PI)"],
-      [2200, "h270", "__orca.setHeading(Math.PI*1.5)"],
-      [2700, "unfreeze", "__orca.freeze(false)"],
-      [2900, "idle", null],
-      [3400, "rest", "__orca.goRest()"],
-      [2600, "face", "__orca.hold()"],
-      [4200, "curious", null],
-      [5200, "jawtest", "__orca.setJaw(1.0)"],
-      [7000, "trick1", "console.log('hooks', typeof window.__orca, typeof window.__orca.nextTrick); window.__orca.nextTrick()"],
-      [9600, "trick2", "__orca.nextTrick()"],
-      [12200, "trick3", "__orca.nextTrick()"],
-      [9200, "swim", null],
-    ];
-    let start = 0;
-    win.webContents.on('did-finish-load', () => {
-      start = Date.now();
-      for (const [ms, name, code] of shots) {
-        setTimeout(() => {
-          if (code) win.webContents.executeJavaScript(code).catch((e) => log('test step failed', name, String(e)));
-          setTimeout(() => {
-            win.webContents.capturePage().then((img) => {
-              fs.writeFileSync(path.join(ROOT, `test-${name}.png`), img.toPNG());
-              log('test capture', name);
-            }).catch((e) => log('test capture failed', name, String(e)));
-          }, 600);
-        }, ms);
-      }
-      setTimeout(() => { app.quit(); }, 17000);
-    });
-  }
-
   log('bounds', JSON.stringify(win.getBounds()), 'visible', win.isVisible(),
       'alwaysOnTop', win.isAlwaysOnTop(), 'display', JSON.stringify(screen.getPrimaryDisplay().workArea));
 
@@ -290,14 +284,7 @@ function createWindow() {
 }
 
 // The renderer tells us when the cursor is over the orca's body vs empty space.
-let rectLogged = false;
-ipcMain.on('orca-rect', (_evt, rects) => {
-  orcaRects = rects;
-  if (!rectLogged && rects) {
-    rectLogged = true;
-    log('orca screen rect', JSON.stringify(rects));
-  }
-});
+ipcMain.on('orca-rect', (_evt, rects) => { orcaRects = rects; });
 
 ipcMain.on('hit-test', (_evt, overOrca) => {
   if (!win || win.isDestroyed() || dragging) return;
@@ -330,7 +317,6 @@ function startHitTesting() {
     if (inside === clickThrough) {          // clickThrough true means "ignore"
       clickThrough = !inside;
       win.setIgnoreMouseEvents(clickThrough, { forward: true });
-      log('click zone', clickThrough ? 'click-through' : 'interactive');
     }
   }, 45);
 }
@@ -357,19 +343,14 @@ ipcMain.handle('spotify-status', () => ({
 
 ipcMain.handle('spotify-control', async (_e, act) => (spotify ? spotify.control(act) : { ok: false }));
 
-ipcMain.on('quit', () => app.quit());
-
-ipcMain.on('move-by', (_evt, dx, dy) => {
-  if (!win || win.isDestroyed()) return;
-  const [x, y] = win.getPosition();
-  win.setPosition(Math.round(x + dx), Math.round(y + dy));
-});
-
 app.whenReady().then(() => {
   if (isMac && app.dock) app.dock.hide();   // she lives in the menu bar, not the Dock
+  trimLog();
   loadSettings();
   createWindow();
   startHitTesting();
+  watchForReturn();
+  if (!globalShortcut.register(HIDE_KEYS, () => setHidden(!hidden))) log('hide shortcut is taken by another app');
 
   spotify = new Spotify(dataDir(), log);
   spotify.onUpdate = (data) => {
@@ -389,10 +370,10 @@ app.whenReady().then(() => {
       trayMenu = Menu.buildFromTemplate([
       {
         label: 'Actions',
-        submenu: ACTION_MENU.map((a) => (a ? {
-          label: a[1],
-          click: () => { if (win && !win.isDestroyed()) win.webContents.send('action', a[0]); }
-        } : { type: 'separator' }))
+        submenu: ACTION_MENU.map(([group, items]) => ({
+          label: group,
+          submenu: items.map(([id, label]) => ({ label, click: () => sendAction(id) }))
+        }))
       },
       {
         label: 'Skin',
@@ -403,13 +384,18 @@ app.whenReady().then(() => {
       {
         label: 'Hide orca (focus mode)',
         type: 'checkbox',
-        checked: !!win && !win.isVisible(),
-        click: (item) => {
-          if (!win || win.isDestroyed()) return;
-          win.webContents.send('paused', item.checked);   // stop rendering while hidden
-          if (item.checked) win.hide(); else win.showInactive();
-        }
+        accelerator: HIDE_KEYS,
+        checked: hidden,
+        click: (item) => setHidden(item.checked)
       },
+      { label: 'Moods', type: 'checkbox', checked: moods, click: (item) => chooseMoods(item.checked) },
+      // only the packaged app can be started by macOS or Windows at login
+      ...(app.isPackaged ? [{
+        label: 'Open at login',
+        type: 'checkbox',
+        checked: app.getLoginItemSettings().openAtLogin,
+        click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked })
+      }] : []),
       {
         label: 'Performance',
         submenu: PERF_MENU.map(([id, label]) => ({
@@ -479,3 +465,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => globalShortcut.unregisterAll());

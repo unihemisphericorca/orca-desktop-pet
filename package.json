@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
@@ -9,7 +9,8 @@
     "dist:win": "npm run verify && electron-builder --win portable",
     "dist:mac": "npm run verify && electron-builder --mac",
     "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
-    "prestart": "npm run bundle"
+    "prestart": "npm run bundle",
+    "app:mac": "npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist -c.mac.identity=null"
   },
   "author": "Rachel (https://github.com/unihemisphericorca)",
   "license": "SEE LICENSE IN LICENSE",
@@ -28,7 +29,8 @@
       "assets/**",
       "!assets/source/**",
       "LICENSE",
-      "NOTICE.md"
+      "NOTICE.md",
+      "!node_modules/**"
     ],
     "win": {
       "target": [

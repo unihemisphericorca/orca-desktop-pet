@@ -8,10 +8,9 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Tested (1.5.1) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
-> run without errors and she crosses between screens, visible on both while she does. On Balanced she used about
-> 21% of one CPU core and 345 MB (36-second sample).
-> Not tested: Windows, other Macs, stacked monitors, the packaged app, and long running.
+> **Tested (1.6.0) on one Intel MacBook Pro, macOS 26, two monitors side by side:** every menu action
+> runs without errors, and the built Mac app starts, using about 20% of one CPU core and 340 MB.
+> Not tested: open at login, the night and music moods, Windows, other Macs, and long running.
 
 ## Skins
 
@@ -22,8 +21,6 @@ Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is rem
 | Realistic | Photo-style orca with softly glowing cyan seams |
 | Skeleton | Cyber skeleton |
 | Hologram | Translucent cyan and violet with scanlines |
-| Particle hologram | Thousands of points of light, with a trail while swimming |
-| Wireframe hologram | Glowing geometric mesh |
 | ASCII code | Drawn out of live terminal characters |
 
 Her mouth stays shut while she swims. Click her and she faces you, opens her mouth and tilts
@@ -33,7 +30,7 @@ She also swims into the distance and back, and tips her nose up or down as she c
 
 ## Orca actions
 
-Right-click her → **Actions**.
+Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest.
 
 | Action | What real orcas are doing |
 | --- | --- |
@@ -50,8 +47,23 @@ Right-click her → **Actions**.
 **Two monitors:** she swims across, showing on both screens at once. Drag her to the shared edge, or choose **Actions → Swim to the other screen**.
 She also visits on her own now and then.
 
-There is also: say hello, swim in circles, swim far away, come close and rest in a corner.
-On her own she picks the quieter ones now and then. The actions are silent.
+Also: explore, sprint, glide, circle, figure-eight, dive, ascend, double spin, corkscrew, backflip,
+frontflip, dance, greet, happy, shy, yawn, proud, sulk, float, stretch and wake up.
+The actions are silent.
+
+## Moods
+
+On by default (menu → **Moods**).
+
+| When | She |
+| --- | --- |
+| 10 pm to 6 am | Naps and floats more, rests longer |
+| Spotify is playing (if connected) | Dances and spins more often |
+| You return after 5 minutes away | Nods hello |
+
+## Hide her quickly
+
+Press **Control + Option + O** to hide or show her, before a meeting or screen share.
 
 ## Controls
 
@@ -63,6 +75,19 @@ On her own she picks the quieter ones now and then. The actions are silent.
 | Double click | Barrel roll |
 | Click and drag | Move her; she rests where you drop her for a while |
 | Menu bar / tray icon | Choose a skin, hide (focus mode), settings folder, Spotify, quit |
+
+## Make a normal Mac app
+
+In the project folder (after `npm install`):
+
+```bash
+npm run app:mac
+```
+
+Drag `dist/mac/Orca Pet.app` into Applications and open it. In her menu, tick **Open at login** if you
+want her to start with your Mac. The app is not signed, so it is for your own computer. It keeps its
+own settings: use **Open settings folder** to find where `spotify.json` goes. Build again after updating.
+The first build may download a small icon tool from electron-builder.
 
 ## Start her on a Mac, step by step
 

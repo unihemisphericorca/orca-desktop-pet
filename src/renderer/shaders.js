@@ -9,6 +9,8 @@ uniform float uJawOpen;     // 0 = closed, 1 = as wide as the model was made
 uniform vec4 uJawLine;      // hinge z, hinge y, tip z, tip y of the line between the jaws
 uniform vec3 uJawShape;     // lowest y of the jaw, angle that closes it, how far it tucks in
 uniform float uTilt;        // head tilt in radians; the body stays still
+uniform float uNod;         // head up (+) or down (-), head only
+uniform float uTail;        // tail raised (+) or lowered (-), tail only
 
 vec3 deform(vec3 p) {
   // lower jaw: the models are made mouth-open, so closing rotates it up around the hinge
@@ -30,6 +32,18 @@ vec3 deform(vec3 p) {
   p.x = q.x * cos(r) - q.y * sin(r);
   p.y = q.x * sin(r) + q.y * cos(r) - 0.02;
   p.x -= (p.z - 0.15) * uTilt * 0.35 * head;
+
+  // nod: the head alone lifts or drops, hinged at the neck
+  float n = uNod * head;
+  vec2 h = vec2(p.z - 0.15, p.y + 0.02);
+  p.z = 0.15 + h.x * cos(n) - h.y * sin(n);
+  p.y = h.y * cos(n) + h.x * sin(n) - 0.02;
+
+  // tail: only the part behind the belly bends, more toward the flukes
+  float t = uTail * (1.0 - smoothstep(-0.36, -0.06, p.z));
+  vec2 e = vec2(p.z + 0.12, p.y);
+  p.z = -0.12 + e.x * cos(t) + e.y * sin(t);
+  p.y = e.y * cos(t) - e.x * sin(t);
 
   // swimming: a vertical wave that grows toward the tail
   float len = uZMax - uZMin;
@@ -97,72 +111,5 @@ void main() {
   text = mix(text, vec3(0.0, 0.22, 0.14), white);
   ink = clamp(ink * 1.7, 0.0, 1.0);
   gl_FragColor = vec4(mix(backing, text, ink), mix(0.9, 1.0, ink));
-}
-`;
-
-// Glowing mesh edges.
-export const LINE_VERT = DEFORM + `
-varying float vAlong;
-void main() {
-  vAlong = (position.z - uZMin) / max(0.001, uZMax - uZMin);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(deform(position), 1.0);
-}
-`;
-
-export const LINE_FRAG = `
-uniform float uTime;
-varying float vAlong;
-void main() {
-  float pulse = pow(0.5 + 0.5 * sin(vAlong * 14.0 + uTime * 1.6), 6.0);
-  vec3 colour = mix(vec3(0.05, 0.75, 0.95), vec3(0.70, 1.0, 1.0), pulse);
-  gl_FragColor = vec4(colour, 0.7 + 0.3 * pulse);
-}
-`;
-
-// Particles that make up the body.
-export const DOT_VERT = DEFORM + `
-attribute float seed;
-uniform float uTime; uniform float uSize;
-varying float vSeed; varying vec3 vColour;
-attribute vec3 tone;
-void main() {
-  vec3 p = deform(position);
-  p += 0.004 * vec3(sin(uTime * 1.7 + seed * 40.0), cos(uTime * 1.3 + seed * 70.0), sin(uTime + seed * 90.0));
-  vSeed = seed;
-  vColour = tone;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = uSize * (0.7 + 0.6 * seed);
-}
-`;
-
-export const DOT_FRAG = `
-uniform float uTime;
-varying float vSeed; varying vec3 vColour;
-void main() {
-  float r = length(gl_PointCoord - 0.5) * 2.0;
-  if (r > 1.0) discard;
-  float twinkle = 0.8 + 0.2 * sin(uTime * 2.0 + vSeed * 50.0);
-  gl_FragColor = vec4(vColour * twinkle, (1.0 - r * r) * 0.95);
-}
-`;
-
-// Fading trail left behind the tail (positions are already in world space).
-export const TRAIL_VERT = `
-attribute float born;
-uniform float uTime; uniform float uSize;
-varying float vLife;
-void main() {
-  vLife = clamp(1.0 - (uTime - born) / 2.2, 0.0, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-  gl_PointSize = uSize * vLife;
-}
-`;
-
-export const TRAIL_FRAG = `
-varying float vLife;
-void main() {
-  float r = length(gl_PointCoord - 0.5) * 2.0;
-  if (r > 1.0 || vLife <= 0.0) discard;
-  gl_FragColor = vec4(0.30, 0.85, 1.0, (1.0 - r) * vLife * 0.7);
 }
 `;

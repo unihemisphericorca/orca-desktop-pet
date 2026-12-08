@@ -32,11 +32,11 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Size | `targetPx` (appears twice) |
 | Rest duration | `rand(20, 60)` in `goRest` |
 | Skin colours | `src/renderer/shaders.js` |
-| Number of particles, trail length | `PARTICLES`, `TRAIL` in `skins.js` |
 | Jaw hinge and angle | `MODELS` in `skins.js` |
 | Frame rate | `FPS` |
 | Orca behaviours | `src/renderer/actions.js` |
-| What she does on her own | `OWN_ACTIONS` |
+| What she does on her own, by mood | `OWN_ACTIONS`, `NIGHT_ACTIONS`, `MUSIC_ACTIONS` |
+| Hide shortcut | `HIDE_KEYS` in `src/main/main.js` |
 | Sonar arcs, sleep z's, fish | `src/renderer/fx.js` |
 
 ## What changed in 1.2.0, and why

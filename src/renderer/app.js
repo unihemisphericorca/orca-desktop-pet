@@ -40,7 +40,7 @@ const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
   uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
   uPhase: { value: 0 }, uSwing: { value: 1 },
-  uTilt: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
+  uTilt: { value: 0 }, uNod: { value: 0 }, uTail: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
 };
 const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
@@ -65,7 +65,7 @@ function fitScale() {
   return targetPx;
 }
 
-const skins = createSkins(scene, uniforms, (box) => {
+const skins = createSkins(uniforms, (box) => {
   box.getSize(bodySize);
   window.__bodyLen = bodySize.z;
   if (!pivot) {
@@ -134,13 +134,14 @@ function layoutCorners() {
 layoutCorners();
 
 const S = {
-  REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face', PATROL: 'patrol',
-  DEPART: 'depart', DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll',
-  FIG8: 'fig8', LOOP: 'loop', ACT: 'act', CROSS: 'cross', ARRIVE: 'arrive'
+  REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face',
+  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', CROSS: 'cross', ARRIVE: 'arrive'
 };
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
 let act = null;          // the orca behaviour being performed, see actions.js
+// what an action may override on any frame
+const OVERRIDES = ['pitch', 'swing', 'swim', 'tail', 'nod', 'tilt', 'yaw', 'flip', 'jaw', 'depth'];
 
 function enter(name) {
   if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
@@ -159,42 +160,25 @@ function startRoll() {
   state.until = now() + 3.0;
 }
 
-function startFig8() {
-  enter(S.FIG8);
-  state.trickT = 0;
-  state.cx = clamp(pose.x, W * 0.35, W * 0.65);
-  state.cy = clamp(pose.y, H * 0.40, H * 0.70);
-  state.until = now() + 11;
+// what she does on her own. The quieter behaviours, so she does not distract you.
+const OWN_ACTIONS = ['breathe', 'breathe', 'breathe', 'echolocate', 'spyhop', 'roll', 'circle', 'glide', 'float', 'stretch', 'nap'];
+const NIGHT_ACTIONS = ['nap', 'nap', 'nap', 'float', 'yawn', 'breathe'];
+const MUSIC_ACTIONS = ['dance', 'dance', 'happy', 'doubleroll', 'corkscrew', 'roll'];
+
+let moods = true;
+let musicPlaying = false;
+if (window.pet && window.pet.onMoods) window.pet.onMoods((on) => { moods = on; });
+
+function mood() {
+  if (!moods) return 'calm';
+  if (musicPlaying) return 'playful';
+  const hour = new Date().getHours();
+  return hour >= 22 || hour < 6 ? 'sleepy' : 'calm';
 }
-
-function startLoop() {
-  enter(S.LOOP);
-  state.trickT = 0;
-  state.cx = clamp(pose.x, W * 0.35, W * 0.65);
-  state.cy = clamp(pose.y, H * 0.35, H * 0.68);
-  state.until = now() + 9;
-}
-
-// the three tricks, in the order she asked for them
-const TRICKS = [
-  { name: 'barrel roll', run: startRoll }
-];
-let trickIndex = 0;
-
-function nextTrick() {
-  const t = TRICKS[trickIndex % TRICKS.length];
-  trickIndex++;
-  held = false;                   // a trick needs room to swim
-  bubble.classList.remove('show');
-  t.run();
-  return t.name;
-}
-
-// what she does on her own: the quieter behaviours, so she does not distract you
-const OWN_ACTIONS = ['breathe', 'breathe', 'breathe', 'echolocate', 'spyhop', 'roll', 'circle', 'nap'];
 
 function pickTrick() {
-  perform(OWN_ACTIONS[Math.floor(Math.random() * OWN_ACTIONS.length)]);
+  const list = { calm: OWN_ACTIONS, sleepy: NIGHT_ACTIONS, playful: MUSIC_ACTIONS }[mood()];
+  perform(list[Math.floor(Math.random() * list.length)]);
 }
 
 // ---------------------------------------------------------------- orca behaviours
@@ -224,6 +208,7 @@ function perform(name) {
   state.home = null;
   if (name === 'screen') { goCross(sides[0]); return; }
   if (name === 'hello') return hold();
+  if (name === 'explore') return goExplore();
   if (name === 'roll') return startRoll();
   if (name === 'circle') return goCircle();
   if (name === 'corner') return goRest();
@@ -256,7 +241,8 @@ function goRest() {
   const c = nearestCorner();
   aim.x = c.x; aim.y = c.y;
   enter(S.REST);
-  state.until = now() + rand(20, 60);          // spec: 20-60 s, sometimes longer
+  // 20-60 s as a rule; longer when sleepy, shorter when music is on
+  state.until = now() + rand(20, 60) * ({ sleepy: 2, playful: 0.4 }[mood()] || 1);
 }
 
 // ---------------------------------------------------------------- other monitors
@@ -327,13 +313,6 @@ function goExplore() {
   state.until = now() + rand(5, 12);
 }
 
-function goPatrol() {
-  enter(S.PATROL);
-  state.patrolDir = Math.random() < 0.5 ? 1 : -1;
-  state.crossings = 0;
-  state.until = now() + rand(12, 20);
-}
-
 function goCircle() {
   enter(S.CIRCLE);
   state.circleT = 0;
@@ -348,7 +327,6 @@ function faceViewer() {
   enter(S.FACE);
   depthAim = 0.1;                 // comes closer to look at you
   showBubble();
-  aim.x = W * 0.5; aim.y = H * 0.5;
 }
 
 let held = false;
@@ -364,14 +342,6 @@ function release() {
   held = false;
   bubble.classList.remove('show');
   goExplore();          // free to swim anywhere again
-}
-
-function depart() {
-  enter(S.DEPART);
-  bubble.classList.remove('show');
-  const goRight = pose.x < W * 0.5;
-  aim.x = goRight ? W - MARGIN : MARGIN;
-  aim.y = clamp(pose.y + rand(-80, 80), MARGIN, H - MARGIN);
 }
 
 // ---------------------------------------------------------------- steering
@@ -407,14 +377,6 @@ function clampToScreen() {
   if (pose.y > H - my) { pose.y = H - my; pose.speed *= 0.7; }
 }
 
-function clampToScreenLegacy() {
-  const m = MARGIN * 0.72;
-  if (pose.x < m) { pose.x = m; pose.heading = 0; pose.speed *= 0.6; }
-  if (pose.x > W - m) { pose.x = W - m; pose.heading = Math.PI; pose.speed *= 0.6; }
-  if (pose.y < m) { pose.y = m; pose.heading = Math.PI * 0.5; pose.speed *= 0.6; }
-  if (pose.y > H - m) { pose.y = H - m; pose.heading = -Math.PI * 0.5; pose.speed *= 0.6; }
-}
-
 function updateState(dt) {
   state.t += dt;
   const t = now();
@@ -429,7 +391,8 @@ function updateState(dt) {
       if (d < 26 && state.t > 3) pose.speed = spring(pose.speed, 2.5, dt, 2);
       if (t > state.until) {
         if (t > (state.nextTrick || 0)) {
-          state.nextTrick = t + rand(35, 70);   // rare, and never back to back
+          // rare, and never back to back; more often when music is on
+          state.nextTrick = t + (mood() === 'playful' ? rand(15, 30) : rand(35, 70));
           pickTrick();
         } else goExplore();
       }
@@ -439,21 +402,6 @@ function updateState(dt) {
     case S.SWIM: {
       const d = steer(dt, aim.x, aim.y, 1);
       if (d < 40 || t > state.until) goRest();
-      break;
-    }
-
-    case S.PATROL: {
-      // sweep across, turn, sweep back: the back-and-forth she asked for
-      const y = H * 0.62 + Math.sin(now() * 0.3) * 40;
-      if (state.patrolDir > 0) {
-        aim.x = W - HALF_LEN - 60; aim.y = y;
-        if (pose.x > W - HALF_LEN - 90) state.patrolDir = -1;
-      } else {
-        aim.x = HALF_LEN + 60; aim.y = y;
-        if (pose.x < HALF_LEN + 90) state.patrolDir = 1;
-      }
-      steer(dt, aim.x, aim.y, 1);
-      if (t > state.until) goRest();
       break;
     }
 
@@ -469,57 +417,11 @@ function updateState(dt) {
     }
 
     case S.FACE: {
-      // held: stay exactly where she was clicked
-      if (held && state.anchor) { aim.x = state.anchor.x; aim.y = state.anchor.y; }
-      const d = steer(dt, aim.x, aim.y, held ? 0.15 : 0.5);
+      // you clicked her: she stays exactly where she was
+      if (state.anchor) { aim.x = state.anchor.x; aim.y = state.anchor.y; }
+      const d = steer(dt, aim.x, aim.y, 0.15);
       if (d < 30) pose.speed = spring(pose.speed, 1.5, dt, 2.4);
-      // phases for an unclicked look: 0-0.4 slow, 0.4-1.5 turn, 1.5-2.2 curious
-      if (held) {
-        pose.jaw = spring(pose.jaw, 0.34, dt, 4);          // mouth open for you
-      } else if (state.t < 0.4) pose.jaw = spring(pose.jaw, 0.12, dt, 4);
-      else if (state.t < 1.5) pose.jaw = spring(pose.jaw, 0.5, dt, 4);
-      else if (state.t < 2.2) pose.jaw = spring(pose.jaw, 0.85, dt, 4);
-      else if (state.t < 9.0) {
-        // slow, deliberate sweep: 3.5 s left, 3.5 s right, as if looking at you
-        pose.jaw = spring(pose.jaw, 0.30, dt, 4);
-        const baseX = state.anchor ? state.anchor.x : W * 0.5;
-        aim.x = baseX + Math.sin((state.t - 2.2) * 0.9) * 26;
-      } else pose.jaw = spring(pose.jaw, 0.26, dt, 3);
-      break;
-    }
-
-    case S.DEPART: {
-      const d = steer(dt, aim.x, aim.y, 1);
-      pose.jaw = spring(pose.jaw, 0, dt, 4);
-      if (d < 50 || state.t > 6) goRest();
-      break;
-    }
-
-    case S.FIG8: {
-      // one full figure-eight: x sweeps once, y twice — a proper crossing path
-      state.trickT += dt;
-      const a = (state.trickT / 9.0) * Math.PI * 2;
-      const ax = W * 0.32;                 // nearly full width: an infinity across the screen
-      const ay = H * 0.22;
-      aim.x = state.cx + Math.sin(a) * ax;
-      aim.y = state.cy + Math.sin(a * 2) * ay * 0.5;
-      steer(dt, aim.x, aim.y, 1.05);
-      pose.roll = Math.cos(a) * 0.14;
-      if (state.trickT > 9.4) { pose.roll = 0; enter(S.FACE); }
-      break;
-    }
-
-    case S.LOOP: {
-      // a big vertical O, nose up the far side and over the top
-      state.trickT += dt;
-      const a = (state.trickT / 7.4) * Math.PI * 2;
-      const ax = W * 0.30;                 // a big O, not a small circle
-      const ay = H * 0.30;
-      aim.x = state.cx + Math.cos(a) * ax;
-      aim.y = state.cy + Math.sin(a) * ay;
-      steer(dt, aim.x, aim.y, 1.1);
-      pose.roll = -Math.sin(a) * 0.18;
-      if (state.trickT > 7.8) { pose.roll = 0; enter(S.FACE); }
+      pose.jaw = spring(pose.jaw, 0.34, dt, 4);            // mouth open for you
       break;
     }
 
@@ -573,12 +475,15 @@ function updateState(dt) {
 
     case S.ACT: {
       act.dt = dt;
-      act.pitch = act.bend = act.swing = act.jaw = undefined;
+      for (const k of OVERRIDES) act[k] = undefined;
       act.def.step(act, orcaView, state.t, dt);
+      if (act.depth !== undefined) depthAim = act.depth;
+      if (act.flip !== undefined) state.flip = act.flip;
       pose.jaw = spring(pose.jaw, act.jaw || 0, dt, 8);
       if (act.done || state.t > act.def.dur) {
         const quiet = act.def.rest;
         state.spin = 0;
+        state.flip = 0;
         if (quiet) goRest(); else goExplore();
       }
       break;
@@ -665,13 +570,20 @@ function frame() {
   }
   uniforms.uPhase.value = swimPhase;
   uniforms.uSwing.value = act && act.swing !== undefined ? act.swing : 0.45 + 0.65 * speedRatio;
-  uniforms.uSwim.value = spring(uniforms.uSwim.value, state.name === S.FACE ? 0.45 : 1, dt, 1.6);
+  const wave = act && act.swim !== undefined ? act.swim : state.name === S.FACE ? 0.45 : 1;
+  uniforms.uSwim.value = spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
+  uniforms.uTail.value = spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);
+  uniforms.uNod.value = spring(uniforms.uNod.value, (act && act.nod) || 0, dt, 8);
+  // a somersault cut short finishes turning back upright
+  if (state.flip && !(act && act.flip !== undefined)) {
+    state.flip = Math.abs(wrapAngle(state.flip)) < 0.02 ? 0 : spring(wrapAngle(state.flip), 0, dt, 4);
+  }
   uniforms.uJawOpen.value = clamp(pose.jaw * 2.5, 0, 0.85);     // not quite as wide as modelled
   // while you have her attention she tilts her head one way, then the other
   const looking = held && state.name === S.FACE;
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
-  uniforms.uTilt.value = spring(uniforms.uTilt.value, sway * 0.55, dt, 5);
-  uniforms.uBend.value = pose.bend + ((act && act.bend) || 0);
+  uniforms.uTilt.value = spring(uniforms.uTilt.value, act && act.tilt !== undefined ? act.tilt : sway * 0.55, dt, act ? 10 : 5);
+  uniforms.uBend.value = pose.bend;
 
   if (pivot) {
     // heading -> visual yaw: nose right at -π/2, nose left at +π/2, head-on at 0
@@ -679,8 +591,8 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
-    const yawRate = state.name === S.FACE ? 3.4 : 1.6;
+    const targetYaw = act && act.yaw !== undefined ? act.yaw : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
+    const yawRate = state.name === S.FACE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
@@ -689,7 +601,7 @@ function frame() {
     const climb = -Math.sin(pose.heading) * Math.min(1, pose.speed / CRUISE);
     const posed = act && act.pitch !== undefined;
     pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
-    root.quaternion.setFromAxisAngle(AXIS_Z, pose.pitch * Math.sin(yaw))
+    root.quaternion.setFromAxisAngle(AXIS_Z, (pose.pitch + (state.flip || 0)) * Math.sin(yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
     root.scale.setScalar(depthScale(pose.depth));
@@ -752,17 +664,16 @@ function frame() {
   }
 
   fx.update(dt, W, H);
-  skins.update(t, pose.speed);
   renderer.render(scene, camera);
   if (mirroring && pivot) sendMirror();
   requestAnimationFrame(frame);
 }
 
 // everything the other window needs to draw the same picture
-const MIRRORED = ['uTime', 'uSwim', 'uBend', 'uPhase', 'uSwing', 'uJawOpen', 'uTilt'];
+const MIRRORED = ['uTime', 'uSwim', 'uBend', 'uPhase', 'uSwing', 'uJawOpen', 'uTilt', 'uNod', 'uTail'];
 function sendMirror() {
   window.pet.mirror({
-    moved, W, H, speed: pose.speed,
+    moved, W, H,
     position: root.position.toArray(), turn: root.quaternion.toArray(),
     scale: root.scale.x, size: pivot.scale.x,
     uniforms: MIRRORED.map((k) => uniforms[k].value)
@@ -782,7 +693,6 @@ function drawMirror(m) {
   pivot.scale.setScalar(m.size);
   MIRRORED.forEach((k, i) => { uniforms[k].value = m.uniforms[i]; });
   root.updateMatrixWorld(true);
-  skins.update(m.uniforms[0], m.speed);
   renderer.render(scene, camera);
 }
 
@@ -811,8 +721,6 @@ function hitTest(cx, cy) {
 
 let over = false;
 let press = null;        // {x, y, offsetX, offsetY, moved}
-let lastClickAt = 0;
-let lastClickPos = { x: 0, y: 0 };
 const DRAG_PX = 6;
 
 canvas.addEventListener('pointermove', (e) => {
@@ -865,8 +773,7 @@ canvas.addEventListener('contextmenu', (e) => {
 
 canvas.addEventListener('dblclick', (e) => {
   if (!hitTest(e.clientX, e.clientY)) return;
-  const name = nextTrick();       // roll -> figure 8 -> loop -> roll ...
-  console.log('trick:', name);
+  perform('roll');
 });
 
 canvas.addEventListener('pointerup', (e) => {
@@ -950,6 +857,7 @@ function fmt(s) {
 window.__spotify = {
   update(t) {
     hasTrack = !!t;
+    musicPlaying = !!(t && t.playing);
     if (held) showBubble();
     else if (!hasTrack) bubble.classList.remove('show');
     if (!t) {
@@ -1018,37 +926,13 @@ document.querySelectorAll('.controls button').forEach((b) => {
 window.__orca = {
   state: () => ({ name: state.name, pose: { ...pose }, aim: { ...aim }, jaw: pose.jaw }),
   force: (n) => enter(n),
-  goRest, goExplore, goCircle, faceViewer, depart,
+  goRest, goExplore,
   hitTest,
   setBackdrop: (on) => { scene.background = on ? new THREE.Color(0xcfdde6) : null; },
   setJaw: (v) => { pose.jaw = v; },
-  // measure what the camera actually sees at each yaw: decisive for axis questions
-  measureYaw: () => {
-    const out = {};
-    const saved = frozen; frozen = true;
-    for (const y of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-      root.rotation.set(0, y, 0);
-      root.updateMatrixWorld(true);
-      const b = new THREE.Box3().setFromObject(root);
-      const pts = [];
-      for (let i = 0; i < 8; i++) {
-        pts.push(new THREE.Vector3(
-          i & 1 ? b.max.x : b.min.x,
-          i & 2 ? b.max.y : b.min.y,
-          i & 4 ? b.max.z : b.min.z
-        ).project(camera));
-      }
-      const xs = pts.map(q => (q.x * 0.5 + 0.5) * W);
-      const ys = pts.map(q => (-q.y * 0.5 + 0.5) * H);
-      out['yaw' + Math.round(y * 180 / Math.PI)] = [Math.round(Math.max(...xs) - Math.min(...xs)),
-                                                     Math.round(Math.max(...ys) - Math.min(...ys))];
-    }
-    frozen = saved;
-    return out;
-  },
   freeze: (v) => { frozen = v; },
-  hold, release, nextTrick, setSkin, perform,
-  showCard: (on) => bubble.classList.toggle('show', on !== false), trickName: () => TRICKS[(trickIndex - 1 + TRICKS.length) % TRICKS.length].name,
+  hold, release, setSkin, perform,
+  showCard: (on) => bubble.classList.toggle('show', on !== false),
   isHeld: () => held,
   spin: () => state.spin || 0,        // how far she is rolled over
   setHeading: (v) => { pose.heading = v; },

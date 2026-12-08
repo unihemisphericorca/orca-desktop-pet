@@ -1,10 +1,16 @@
 // Things real orcas do. Each action runs for `dur` seconds; step() moves her and may set
-// overrides on `a`: pitch (nose up is positive), swing (tail strength), bend, jaw.
+// overrides on `a`: pitch (nose up is positive), swing (tail beat), swim (0 stops the body
+// wave), tail and nod (only the tail or head bends), tilt, yaw (turn to face), flip, jaw.
 // Her mouth stays shut unless an action sets jaw (only the fish bite does).
 // The app passes in `o`, its view of the orca (see app.js).
 
 const smooth = (v) => { const c = Math.max(0, Math.min(1, v)); return c * c * (3 - 2 * c); };
 const lerp = (a, b, k) => a + (b - a) * k;
+const TAU = Math.PI * 2;
+// eases from 0 up to 1 and back to 0 over the length of an action
+const hold = (t, dur, edge = 0.8) => smooth(t / edge) * smooth((dur - t) / edge);
+// how far she turns away from you: 0 = looking at you, 1 = tail toward you
+const turned = (a, k) => a.dir * Math.PI * k;
 
 // true once each time the run passes `at` seconds
 function once(a, t, at) {
@@ -98,17 +104,17 @@ export const ACTIONS = {
     }
   },
 
-  // lobtailing: head down, flukes up, and slap
+  // lobtailing: she holds still while the tail alone rises and slaps down
   tailslap: {
-    dur: 5.6,
+    dur: 5,
     begin(a, o) { setUp(a, o); },
     step(a, o, t) {
-      const k = smooth(t / 1) * (1 - smooth((t - 4.6) / 1));
-      const beat = Math.sin((t - 1) * 5.2);
-      a.pitch = (-0.65 + (t > 1 && t < 4.6 ? beat * 0.22 : 0)) * k;
-      a.bend = t > 1 && t < 4.6 ? -beat * 3.2 : 0;
-      a.swing = 0.3;
-      o.pose.speed = 5;
+      o.pose.speed = 0;
+      a.pitch = 0;
+      a.swim = 1 - hold(t, 5, 0.5);
+      const cycle = ((t - 0.6) / 1.25) % 1;           // slow lift, quick slap
+      const lift = cycle < 0.7 ? smooth(cycle / 0.7) : 1 - smooth((cycle - 0.7) / 0.15) * 1.35;
+      a.tail = t > 0.6 && t < 4.35 ? lift * 0.85 : 0;
     }
   },
 
@@ -182,5 +188,221 @@ export const ACTIONS = {
       a.pitch = -0.05;
       if (t % 2.2 < a.dt) { const head = o.point(0.14, 0.34); o.fx.snore(head.x, head.y); }
     }
+  },
+
+  // ------------------------------------------------ swimming
+  sprint: {
+    dur: 4,
+    begin(a, o) { setUp(a, o); },
+    step(a, o) {
+      a.swing = 1.7;
+      o.steer(a.dt, a.dir > 0 ? o.W() * 2 : -o.W(), a.y0, 3.6, 2);
+    }
+  },
+  glide: {
+    dur: 5,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      a.swim = 1 - hold(t, 5);
+      a.pitch = -0.06;
+      o.pose.speed = 50 * (1 - t / 7);
+      o.pose.x += a.dir * o.pose.speed * a.dt;
+    }
+  },
+  figure8: {
+    dur: 12,
+    begin(a, o) { setUp(a, o); a.cx = o.W() * 0.5; a.cy = o.H() * 0.5; },
+    step(a, o, t) {
+      const q = (t / 11) * TAU, k = smooth(t / 2);
+      const x = lerp(a.x0, a.cx + a.dir * Math.sin(q) * o.W() * 0.3, k);
+      const y = lerp(a.y0, a.cy + Math.sin(q * 2) * o.H() * 0.17, k);
+      o.pose.heading = Math.atan2(y - o.pose.y, x - o.pose.x);
+      o.pose.speed = 70;
+      o.pose.x = x;
+      o.pose.y = y;
+    }
+  },
+  dive: {
+    dur: 4.5,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 4.5, 1.2);
+      a.pitch = -0.9 * k;
+      a.depth = 0.85;
+      o.pose.y = lerp(a.y0, lowest(o), smooth(t / 3.5));
+      o.pose.x += a.dir * 35 * a.dt;
+      o.pose.speed = 60;
+    }
+  },
+  ascend: {
+    dur: 4.5,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      a.pitch = 0.9 * hold(t, 4.5, 1.2);
+      o.pose.y = lerp(a.y0, o.halfH() + 60, smooth(t / 3.8));
+      o.pose.x += a.dir * 35 * a.dt;
+      o.pose.speed = 60;
+    }
+  },
+
+  // ------------------------------------------------ tricks
+  backflip: { dur: 2.8, begin(a, o) { setUp(a, o); }, step(a, o, t) { flip(a, o, t, 1); } },
+  frontflip: { dur: 2.8, begin(a, o) { setUp(a, o); }, step(a, o, t) { flip(a, o, t, -1); } },
+  doubleroll: {
+    dur: 4,
+    spins: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      o.state.spin = -smooth(t / 3.8) * TAU * 2;
+      o.pose.x += a.dir * 45 * a.dt;
+      o.pose.speed = 50;
+    }
+  },
+  corkscrew: {
+    dur: 5,
+    spins: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const q = smooth(t / 5) * TAU * 3;
+      o.state.spin = -q;
+      o.pose.x += a.dir * 85 * a.dt;
+      o.pose.y = a.y0 + Math.sin(q) * 40 * hold(t, 5);
+      o.pose.speed = 70;
+    }
+  },
+  dance: {
+    dur: 8,
+    spins: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 8), beat = t * 3.4;
+      o.pose.speed = 8;
+      o.pose.y = a.y0 - Math.abs(Math.sin(beat)) * 28 * k;
+      o.pose.x = a.x0 + Math.sin(beat / 2) * 50 * k;
+      a.yaw = turned(a, 0.28 + Math.sin(beat / 4) * 0.2);
+      a.pitch = Math.sin(beat) * 0.18 * k;
+      a.tilt = Math.sin(beat) * 0.4 * k;
+      a.tail = Math.sin(beat * 2) * 0.4 * k;
+      o.state.spin = Math.sin(beat / 2) * 0.25 * k;
+    }
+  },
+
+  // ------------------------------------------------ expressions
+  greet: {
+    dur: 3.6,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      o.pose.speed = 3;
+      a.yaw = turned(a, 0.12);
+      a.nod = t > 1 && t < 3 ? -Math.abs(Math.sin((t - 1) * Math.PI)) * 0.4 : 0;
+    }
+  },
+  happy: {
+    dur: 4,
+    spins: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 4, 0.5);
+      o.pose.speed = 10;
+      o.pose.y = a.y0 - Math.abs(Math.sin(t * 5)) * 24 * k;
+      a.yaw = turned(a, 0.25);
+      a.tail = Math.sin(t * 11) * 0.45 * k;
+      a.nod = 0.15 * k;
+      o.state.spin = Math.sin(t * 9) * 0.2 * k;
+    }
+  },
+  shy: {
+    dur: 6,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const peek = t > 2.6 && t < 4;
+      o.pose.speed = 3;
+      a.yaw = turned(a, peek ? 0.4 : 0.82);
+      a.nod = peek ? 0 : -0.3;
+      a.tilt = peek ? 0.4 : 0;
+    }
+  },
+  yawn: {
+    dur: 4.5,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 4.5, 1.6);
+      o.pose.speed = 3;
+      a.yaw = turned(a, 0.32);
+      a.jaw = 0.4 * k;
+      a.nod = 0.3 * k;
+      a.tail = -0.3 * k;
+    }
+  },
+  proud: {
+    dur: 4.5,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 4.5);
+      o.pose.speed = 3;
+      a.pitch = 0.4 * k;
+      a.nod = 0.28 * k;
+      a.swim = 1 - 0.7 * k;
+    }
+  },
+  sulk: {
+    dur: 6,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const k = hold(t, 6);
+      o.pose.speed = 3;
+      o.pose.y = a.y0 + 30 * k;
+      a.yaw = turned(a, 0.85);
+      a.nod = -0.35 * k;
+      a.tail = -0.2 * k;
+      a.swim = 1 - 0.7 * k;
+    }
+  },
+
+  // ------------------------------------------------ resting
+  float: {
+    dur: 20,
+    rest: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      o.pose.speed = 2;
+      o.pose.y = a.y0 + Math.sin(t * 0.8) * 9;
+      a.pitch = Math.sin(t * 0.5) * 0.05;
+      a.swim = 0.25;
+    }
+  },
+  stretch: {
+    dur: 5,
+    rest: true,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      const first = t < 2.5 ? Math.sin((t / 2.5) * Math.PI) : 0;
+      const second = t >= 2.5 ? Math.sin(((t - 2.5) / 2.5) * Math.PI) : 0;
+      o.pose.speed = 2;
+      a.swim = 0.1;
+      a.tail = first * 0.5 - second * 0.45;
+      a.nod = first * 0.3 - second * 0.2;
+    }
+  },
+  wake: {
+    dur: 7,
+    begin(a, o) { setUp(a, o); },
+    step(a, o, t) {
+      o.pose.speed = t > 5.5 ? 30 : 2;
+      a.swim = smooth((t - 4) / 2);
+      a.nod = t < 1.5 ? -0.25 * (1 - smooth(t / 1.5)) : 0;
+      const yawning = t > 1.2 && t < 4 ? Math.sin(((t - 1.2) / 2.8) * Math.PI) : 0;
+      a.jaw = yawning * 0.4;
+      a.tail = t > 3.6 && t < 5.4 ? Math.sin(((t - 3.6) / 1.8) * Math.PI) * 0.5 : 0;
+    }
   }
 };
+
+// a full somersault, rising a little on the way round
+function flip(a, o, t, way) {
+  const p = smooth(t / 2.6);
+  a.flip = way * p * TAU;
+  o.pose.y = a.y0 - Math.sin(p * Math.PI) * o.H() * 0.12;
+  o.pose.x += a.dir * 40 * a.dt;
+  o.pose.speed = 40;
+}

@@ -18,14 +18,13 @@ contextBridge.exposeInMainWorld('pet', {
   mirror: (picture) => ipcRenderer.send('mirror', picture),
   onMirror: (cb) => ipcRenderer.on('mirror', (_e, picture) => cb(picture)),
   mirrorEnd: () => ipcRenderer.send('mirror-end'),
+  onMoods: (cb) => ipcRenderer.on('moods', (_e, on) => cb(on)),
   onPerf: (cb) => ipcRenderer.on('perf', (_e, name) => cb(name)),
   onPaused: (cb) => ipcRenderer.on('paused', (_e, on) => cb(on)),
-  quit: () => ipcRenderer.send('quit'),
   spotify: {
     connect: () => ipcRenderer.invoke('spotify-connect'),
     status: () => ipcRenderer.invoke('spotify-status'),
     control: (act) => ipcRenderer.invoke('spotify-control', act),
     onUpdate: (cb) => ipcRenderer.on('spotify-update', (_e, data) => cb(data))
-  },
-  moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy)
+  }
 });

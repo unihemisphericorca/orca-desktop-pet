@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-09, version 1.6.0
+
+- 20 more movement actions; menu grouped into Swim, Tricks, Expressions, Rest
+- Tail slap moves only the tail (own bend in the shader)
+- Moods (night, music, welcome back) and a hide shortcut, Control + Option + O
+- Mac app build with "Open at login"
+- Removed the particle and wireframe skins, unused routines and test code, and the log noise
+
 ## 2026-12-09, version 1.5.2
 
 - Jaw looks more natural: closes under the upper lip, opens a little less wide
