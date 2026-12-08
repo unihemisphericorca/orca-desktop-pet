@@ -48,7 +48,8 @@ const SKIN_MENU = [
   ['realistic', 'Realistic'],
   ['skeleton', 'Skeleton'],
   ['hologram', 'Hologram'],
-  ['ascii', 'ASCII code']
+  ['ascii', 'ASCII code'],
+  ['glass', 'Glass']
 ];
 // what the Actions menu offers, grouped
 const ACTION_MENU = [

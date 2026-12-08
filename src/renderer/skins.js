@@ -19,7 +19,8 @@ export const SKINS = {
   realistic: { model: 'realistic', build: solid },
   skeleton: { model: 'skeleton', build: solid },
   hologram: { model: 'realistic', build: hologram },
-  ascii: { model: 'realistic', build: ascii }
+  ascii: { model: 'realistic', build: ascii },
+  glass: { model: 'realistic', build: glass }
 };
 
 const loader = new GLTFLoader();
@@ -133,6 +134,21 @@ function solid({ geometry, map }, uniforms) {
 function hologram({ geometry, map }, uniforms) {
   const material = shader({ ...uniforms, uMap: { value: map } }, G.HOLO_VERT, G.HOLO_FRAG);
   return { object: new THREE.Mesh(geometry, material), owned: [material] };
+}
+
+// ---------------------------------------------------------------- glass
+function glass({ geometry, map }, uniforms) {
+  const material = shader({ ...uniforms, uMap: { value: map } }, G.HOLO_VERT, G.GLASS_FRAG, { depthWrite: false });
+  // first mark where her nearest surface is, so only that one is drawn: no inner faces showing
+  const depth = shader({ ...uniforms }, G.HOLO_VERT, 'void main() { gl_FragColor = vec4(0.0); }');
+  depth.colorWrite = false;
+  const object = new THREE.Group();
+  const first = new THREE.Mesh(geometry, depth);
+  const second = new THREE.Mesh(geometry, material);
+  first.renderOrder = 1;
+  second.renderOrder = 2;
+  object.add(first, second);
+  return { object, owned: [material, depth] };
 }
 
 // ---------------------------------------------------------------- ASCII art

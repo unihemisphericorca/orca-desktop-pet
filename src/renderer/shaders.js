@@ -111,6 +111,36 @@ void main() {
 }
 `;
 
+// Blown glass: clear in the middle, bright at the edges, with hard glints. Her white markings
+// are frosted so she still reads as an orca. Uses HOLO_VERT. (The desktop behind cannot be
+// bent through her: a transparent window never sees what is under it.)
+export const GLASS_FRAG = `
+uniform sampler2D uMap; uniform float uTime;
+varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
+void main() {
+  vec3 n = normalize(vNormalView);
+  vec3 v = normalize(vView);
+  float edge = pow(1.0 - abs(dot(n, v)), 2.0);
+  vec3 r = reflect(-v, n);
+  float glint = pow(max(dot(r, normalize(vec3(0.35, 0.75, 0.55))), 0.0), 48.0)
+              + 0.5 * pow(max(dot(r, normalize(vec3(-0.75, 0.15, 0.45))), 0.0), 22.0);
+  float sky = smoothstep(-0.3, 0.9, r.y);
+  float streak = smoothstep(0.07, 0.0, abs(r.y - 0.42 - 0.03 * sin(uTime * 0.6)));
+  float lum = dot(texture2D(uMap, vUv).rgb, vec3(0.299, 0.587, 0.114));
+  float frost = smoothstep(0.22, 0.50, lum);
+
+  vec3 colour = mix(vec3(0.01, 0.17, 0.42), vec3(0.93, 0.98, 1.0), frost);
+  // thick glass at the rim: deep blue just inside, a bright line right at the edge
+  colour = mix(colour, vec3(0.05, 0.45, 0.80), smoothstep(0.15, 0.55, edge) * (1.0 - frost * 0.7));
+  colour = mix(colour, vec3(0.70, 0.94, 1.0), smoothstep(0.62, 0.95, edge));
+  colour += sky * 0.10 + streak * 0.28 + glint;
+  // a faint rainbow where the light skims the surface
+  colour += 0.10 * edge * cos(6.28318 * (edge * 1.4 + vec3(0.0, 0.33, 0.67)));
+  float alpha = 0.48 + frost * 0.42 + edge * 0.55 + streak * 0.20 + glint;
+  gl_FragColor = vec4(colour, clamp(alpha, 0.0, 0.96));
+}
+`;
+
 // ASCII art: the screen is cut into character cells, each holding a glyph picked by
 // how bright the orca is there. Uses HOLO_VERT.
 export const ASCII_FRAG = `

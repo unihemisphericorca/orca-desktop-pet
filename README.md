@@ -22,6 +22,7 @@ Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is rem
 | Skeleton | Cyber skeleton |
 | Hologram | Translucent cyan and violet with scanlines |
 | ASCII code | Drawn out of live terminal characters |
+| Glass | See-through blown glass with bright edges, glints and frosted markings |
 
 Her mouth stays shut while she swims. Click her and she faces you, opens her mouth and tilts
 her head from side to side; click again and she closes it and swims off.

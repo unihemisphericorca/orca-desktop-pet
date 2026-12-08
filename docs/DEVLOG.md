@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.13.0
+
+- Glass skin
+
 ## 2026-12-09, version 1.12.2
 
 - The whale emoji in the Spotify messages is now the orca emoji
