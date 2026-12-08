@@ -26,8 +26,9 @@ const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 pmrem.compileEquirectangularShader();
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(1.6, 2.6, 8.4);
+// a long lens, so she looks the same wherever she is, including on another monitor
+const camera = new THREE.PerspectiveCamera(8, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(1.6, 2.6, 8.4).multiplyScalar(3.83);
 camera.lookAt(0, 0.1, 0);
 
 const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(2.4, 5.2, 3.2); scene.add(key);
@@ -39,7 +40,7 @@ const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
   uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
   uPhase: { value: 0 }, uSwing: { value: 1 },
-  uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector2() }
+  uTilt: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector2() }
 };
 const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
@@ -51,11 +52,15 @@ let pivot = null;
 const headPoint = new THREE.Vector3();
 
 // ---------------------------------------------------------------- model and skins
+let basePx = 0;
+let currentSkin = 'realistic';
 function fitScale() {
   const camDist = camera.position.length();
   const visibleH = 2 * camDist * Math.tan((camera.fov * Math.PI / 180) / 2);
   const worldPerPx = (visibleH * camera.aspect) / W;
-  const targetPx = Math.max(160, Math.min(380, W * 0.185));
+  // decided once, so she keeps her size when she moves to a different screen
+  basePx = basePx || Math.max(160, Math.min(380, W * 0.185));
+  const targetPx = basePx;
   pivot.scale.setScalar((targetPx * worldPerPx) / window.__bodyLen);
   return targetPx;
 }
@@ -75,10 +80,15 @@ const skins = createSkins(scene, uniforms, (box) => {
 });
 
 function setSkin(name) {
-  skins.set(name).catch((err) => { window.__orcaError = String(err); console.error('skin failed', String(err)); });
+  currentSkin = name;
+  return skins.set(name).catch((err) => { window.__orcaError = String(err); console.error('skin failed', String(err)); });
 }
 if (window.pet && window.pet.onSkin) window.pet.onSkin(setSkin);
-setSkin('realistic');
+
+// a "mirror" window only draws what the main window tells it to, on the other screen
+const query = new URLSearchParams(location.search);
+const MIRROR = query.has('mirror');
+const loaded = setSkin(query.get('skin') || 'realistic');
 
 // ---------------------------------------------------------------- motion model
 const now = () => performance.now() / 1000;
@@ -133,6 +143,7 @@ const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: 
 let act = null;          // the orca behaviour being performed, see actions.js
 
 function enter(name) {
+  if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
   if (act && act.def.end) act.def.end(act, orcaView);
   act = null;
   state.name = name;
@@ -252,38 +263,47 @@ function goRest() {
 let sides = [];              // directions that have another screen
 let nextCrossAt = 0;
 
-// swim off that edge; the window then follows her to the next screen
+let mirroring = false;       // a second window is drawing her on the other screen
+let moved = false;           // our window has moved to that screen
+let mirrorTimer = 0;
+
+function endMirror() {
+  mirroring = false;
+  clearTimeout(mirrorTimer);
+  if (window.pet && window.pet.mirrorEnd) window.pet.mirrorEnd();
+}
+
+// swim off that edge. The other screen shows the part of her that has crossed, and once
+// she is completely over, this window moves there too.
 function goCross(side) {
   if (!sides.includes(side)) return false;
   enter(S.CROSS);
   state.side = side;
+  state.other = null;          // size and offset of the other screen, once it is ready
   state.asked = false;
   state.home = null;
   depthAim = 0.3;
   nextCrossAt = now() + 90;
+  mirroring = true;
+  moved = false;
+  window.pet.crossStart(side, currentSkin);
   return true;
 }
 
 if (window.pet && window.pet.onScreens) {
   window.pet.onScreens((list) => { sides = list; });
-  window.pet.onArrived((side, along) => {
+  window.pet.onMirrorReady((other) => { if (state.name === S.CROSS) state.other = other; });
+  window.pet.onArrived((shift) => {
     setTimeout(() => {                   // give the window a moment to take its new size
       resizeToViewport();
-      const out = HALF_LEN * 0.8;
-      const across = clamp(along, 0.15, 0.85);
-      if (side === 'right' || side === 'left') {
-        pose.x = side === 'right' ? -out : W + out;
-        pose.y = H * across;
-        aim.x = side === 'right' ? W * 0.3 : W * 0.7;
-        aim.y = pose.y;
-      } else {
-        pose.x = W * across;
-        pose.y = side === 'down' ? -out : H + out;
-        aim.x = pose.x;
-        aim.y = side === 'down' ? H * 0.35 : H * 0.65;
-      }
-      pose.heading = Math.atan2(aim.y - pose.y, aim.x - pose.x);
+      pose.x -= shift.dx;                // same spot on the desk, new window coordinates
+      pose.y -= shift.dy;
+      const side = state.side;
+      aim.x = side === 'right' ? W * 0.3 : side === 'left' ? W * 0.7 : pose.x;
+      aim.y = side === 'down' ? H * 0.4 : side === 'up' ? H * 0.6 : clamp(pose.y, HALF_HGT, H - HALF_HGT);
+      moved = true;
       enter(S.ARRIVE);
+      mirrorTimer = setTimeout(endMirror, 600);     // our own picture is up by now
     }, 150);
   });
 }
@@ -518,22 +538,30 @@ function updateState(dt) {
     }
 
     case S.CROSS: {
+      const other = state.other;
+      if (!other) {                          // wait until the other screen can draw her
+        pose.speed = spring(pose.speed, 8, dt, 2);
+        if (state.t > 10) goExplore();
+        break;
+      }
       const horizontal = state.side === 'left' || state.side === 'right';
       const far = state.side === 'right' || state.side === 'down' ? 1 : -1;
-      const gone = HALF_LEN * 0.7;
+      const gone = HALF_LEN * depthScale(pose.depth) + 20;
       const out = horizontal
         ? (far > 0 ? pose.x > W + gone : pose.x < -gone)
         : (far > 0 ? pose.y > H + gone : pose.y < -gone);
       if (!out) {
-        const tx = horizontal ? (far > 0 ? W * 2 : -W) : pose.x;
-        const ty = horizontal ? pose.y : (far > 0 ? H * 2 : -H);
-        steer(dt, tx, ty, 2.6, 1.8);
+        // stay at a height (or width) that exists on both screens
+        const tx = horizontal ? (far > 0 ? W * 2 : -W)
+          : clamp(pose.x, other.dx + HALF_LEN, other.dx + other.w - HALF_LEN);
+        const ty = horizontal ? clamp(pose.y, other.dy + HALF_HGT, other.dy + other.h - HALF_HGT)
+          : (far > 0 ? H * 2 : -H);
+        steer(dt, tx, ty, 2.2, 1.8);
       } else if (!state.asked) {
         state.asked = true;
-        pose.speed = 0;
-        window.pet.cross(state.side, horizontal ? pose.y / H : pose.x / W);
+        window.pet.cross(state.side);
       }
-      if (state.t > 25) goExplore();            // gave up: that screen may be gone
+      if (state.t > 30) goExplore();         // gave up: that screen may be gone
       break;
     }
 
@@ -642,7 +670,7 @@ function frame() {
   // while you have her attention she tilts her head one way, then the other
   const looking = held && state.name === S.FACE;
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
-  pose.tilt = spring(pose.tilt || 0, sway * 0.38, dt, 5);
+  uniforms.uTilt.value = spring(uniforms.uTilt.value, sway * 0.55, dt, 5);
   uniforms.uBend.value = pose.bend + ((act && act.bend) || 0);
 
   if (pivot) {
@@ -651,7 +679,7 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = state.name === S.FACE ? Math.PI * 0.10 + sway * 0.22 : sideYaw;
+    const targetYaw = state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
     const yawRate = state.name === S.FACE ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
@@ -663,7 +691,7 @@ function frame() {
     pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
     root.quaternion.setFromAxisAngle(AXIS_Z, pose.pitch * Math.sin(yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
-      .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5 + pose.tilt));
+      .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
     root.scale.setScalar(depthScale(pose.depth));
   }
 
@@ -719,16 +747,68 @@ function frame() {
       shadowEl.style.height = sh.toFixed(0) + 'px';
       shadowEl.style.left = (rx + rw / 2).toFixed(0) + 'px';
       shadowEl.style.top = (ry + rh + sh * 0.5).toFixed(0) + 'px';
-      shadowEl.style.opacity = '0.5';
+      shadowEl.style.opacity = mirroring ? '0' : '0.5';     // it cannot span two screens
     }
   }
 
+  if (pivot) feedWater(dt);
   fx.update(dt, W, H);
   skins.update(t, pose.speed);
   renderer.render(scene, camera);
+  if (mirroring && pivot) sendMirror();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+// splash strength follows how fast she is really moving, and a quick tail draws a ribbon
+let lastTail = null, lastSpot = null, bodySpeed = 0, wasAct = null;
+function feedWater(dt) {
+  const spot = { x: pose.x, y: pose.y };
+  if (lastSpot) bodySpeed = spring(bodySpeed, Math.hypot(spot.x - lastSpot.x, spot.y - lastSpot.y) / dt, dt, 4);
+  lastSpot = spot;
+  fx.setPower(clamp(0.55 + bodySpeed / 220, 0.55, 1.7));
+  const tail = orcaView.point(0, -0.47);
+  // not while crossing monitors: the other screen does not draw the water
+  const lively = !mirroring && state.name !== S.DRAG && state.name !== S.FACE;
+  if (lastTail && lively && act === wasAct) {
+    const v = Math.hypot(tail.x - lastTail.x, tail.y - lastTail.y) / dt;
+    if (v > 95 && v < 1500) fx.ribbonPoint(tail.x, tail.y, v);
+  }
+  lastTail = tail;
+  wasAct = act;
+}
+
+// everything the other window needs to draw the same picture
+const MIRRORED = ['uTime', 'uSwim', 'uBend', 'uPhase', 'uSwing', 'uJawOpen', 'uTilt'];
+function sendMirror() {
+  window.pet.mirror({
+    moved, W, H, speed: pose.speed,
+    position: root.position.toArray(), turn: root.quaternion.toArray(),
+    scale: root.scale.x, size: pivot.scale.x,
+    uniforms: MIRRORED.map((k) => uniforms[k].value)
+  });
+}
+
+// the same camera as the main window, looking at the part of the desk this screen covers
+function drawMirror(m) {
+  if (!pivot) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = m.W / m.H;
+  camera.setViewOffset(m.W, m.H, m.dx, m.dy, w, h);
+  root.position.fromArray(m.position);
+  root.quaternion.fromArray(m.turn);
+  root.scale.setScalar(m.scale);
+  pivot.scale.setScalar(m.size);
+  MIRRORED.forEach((k, i) => { uniforms[k].value = m.uniforms[i]; });
+  root.updateMatrixWorld(true);
+  skins.update(m.uniforms[0], m.speed);
+  renderer.render(scene, camera);
+}
+
+if (MIRROR) {
+  window.pet.onMirror(drawMirror);
+  loaded.then(() => window.pet.mirrorReady());
+} else requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------- input: click, drag
 const bubble = document.getElementById('bubble');   // stays hidden until she is clicked
@@ -989,7 +1069,7 @@ window.__orca = {
   hold, release, nextTrick, setSkin, perform,
   showCard: (on) => bubble.classList.toggle('show', on !== false), trickName: () => TRICKS[(trickIndex - 1 + TRICKS.length) % TRICKS.length].name,
   isHeld: () => held,
-  spin: () => state.spin || 0,
+  spin: () => state.spin || 0,        // how far she is rolled over
   setHeading: (v) => { pose.heading = v; },
   setRoll: (v) => { pose.roll = v; },
   setDepth: (d) => { depthAim = d; pose.depth = d; },

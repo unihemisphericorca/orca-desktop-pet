@@ -108,13 +108,63 @@ function sendScreens() {
   if (win && !win.isDestroyed()) win.webContents.send('screens', neighbours().map((n) => n.side));
 }
 
-ipcMain.on('cross', (_e, side, along) => {
+// While she crosses, a second see-through window on the other screen draws the part of her
+// that has arrived, so she is never cut off. It is closed as soon as the crossing is done.
+let mirrorWin = null;
+let handover = false;        // our window is moving: wait for coordinates that match
+const alive = (w) => w && !w.isDestroyed();
+
+function closeMirror() {
+  if (alive(mirrorWin)) mirrorWin.destroy();
+  mirrorWin = null;
+  handover = false;
+}
+
+ipcMain.on('cross-start', (_e, side, skinName) => {
   const next = neighbours().find((n) => n.side === side);
-  if (!win || win.isDestroyed() || !next) return;
+  closeMirror();
+  if (!alive(win) || !next) return;
+  mirrorWin = new BrowserWindow({
+    ...next.display.workArea,
+    transparent: true, frame: false, hasShadow: false, resizable: false,
+    focusable: false, skipTaskbar: true, show: false,
+    ...(isMac ? { type: 'panel' } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, backgroundThrottling: false
+    }
+  });
+  mirrorWin.setAlwaysOnTop(true, 'screen-saver');
+  mirrorWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac });
+  mirrorWin.setIgnoreMouseEvents(true);
+  mirrorWin.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { mirror: '1', skin: skinName } });
+  mirrorWin.showInactive();
+});
+
+ipcMain.on('mirror-ready', () => {
+  if (!alive(win) || !alive(mirrorWin)) return;
+  const here = win.getBounds(), there = mirrorWin.getBounds();
+  win.webContents.send('mirror-ready', { dx: there.x - here.x, dy: there.y - here.y, w: there.width, h: there.height });
+});
+
+ipcMain.on('mirror', (_e, picture) => {
+  if (!alive(win) || !alive(mirrorWin) || (handover && !picture.moved)) return;
+  const here = win.getBounds(), there = mirrorWin.getBounds();
+  mirrorWin.webContents.send('mirror', { ...picture, dx: there.x - here.x, dy: there.y - here.y });
+});
+
+ipcMain.on('mirror-end', closeMirror);
+
+ipcMain.on('cross', (_e, side) => {
+  const next = neighbours().find((n) => n.side === side);
+  if (!alive(win) || !next) return;
+  const before = win.getBounds();
   displayId = next.display.id;
+  handover = true;
   win.setBounds(next.display.workArea);
+  const after = win.getBounds();
   log('crossed to screen', side, JSON.stringify(next.display.workArea));
-  win.webContents.send('arrived', side, along);
+  win.webContents.send('arrived', { dx: after.x - before.x, dy: after.y - before.y });
   sendScreens();
 });
 

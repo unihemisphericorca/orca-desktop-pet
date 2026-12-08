@@ -8,8 +8,8 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Tested (1.4.0) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
-> run without errors and she crosses from one screen to the other. CPU and memory were last
+> **Tested (1.5.0) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
+> run without errors and she crosses between screens, visible on both while she does. CPU and memory were last
 > measured on 1.3.1: about 20% of one core and 340 MB (Balanced, 36-second sample).
 > Not tested: Windows, other Macs, stacked monitors, the packaged app, and long running.
 
@@ -47,11 +47,14 @@ Right-click her → **Actions**.
 | Bubble ring, chase a fish | Play and hunting |
 | Nap | Resting one half of the brain at a time |
 
-**Two monitors:** drag her to the shared edge, or choose **Actions → Swim to the other screen**.
+**Two monitors:** she swims across, showing on both screens at once. Drag her to the shared edge, or choose **Actions → Swim to the other screen**.
 She also visits on her own now and then.
 
 There is also: say hello, swim in circles, swim far away, come close and rest in a corner.
 On her own she picks the quieter ones now and then. The actions are silent.
+
+The water is translucent and iridescent (ice blue, turquoise, lavender, pearl): ripples where she
+breaks the surface, ribbons off a fast tail, bubbles and stardust. Bigger moves make bigger splashes.
 
 ## Controls
 

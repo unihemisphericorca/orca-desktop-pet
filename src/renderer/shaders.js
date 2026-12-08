@@ -8,6 +8,7 @@ uniform float uAmp; uniform float uPhase; uniform float uSwing;
 uniform float uJawOpen;     // 0 = closed, 1 = as wide as the model was made
 uniform vec4 uJawLine;      // hinge z, hinge y, tip z, tip y of the line between the jaws
 uniform vec2 uJawShape;     // lowest y that belongs to the jaw, angle that closes it
+uniform float uTilt;        // head tilt in radians; the body stays still
 
 vec3 deform(vec3 p) {
   // lower jaw: the models are made mouth-open, so closing rotates it up around the hinge
@@ -19,6 +20,14 @@ vec3 deform(vec3 p) {
   vec2 d = vec2(p.z - uJawLine.x, p.y - uJawLine.y);
   p.z = uJawLine.x + d.x * cos(a) - d.y * sin(a);
   p.y = uJawLine.y + d.y * cos(a) + d.x * sin(a);
+
+  // head tilt: only what is ahead of the neck turns, blending in so there is no crease
+  float head = smoothstep(0.15, 0.36, p.z);
+  float r = uTilt * head;
+  vec2 q = vec2(p.x, p.y + 0.02);
+  p.x = q.x * cos(r) - q.y * sin(r);
+  p.y = q.x * sin(r) + q.y * cos(r) - 0.02;
+  p.x -= (p.z - 0.15) * uTilt * 0.35 * head;
 
   // swimming: a vertical wave that grows toward the tail
   float len = uZMax - uZMin;
