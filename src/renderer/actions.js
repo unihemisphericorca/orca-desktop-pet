@@ -60,6 +60,57 @@ export const ACTIONS = {
     }
   },
 
+  // the menu's Spyhop: she dives out of sight, then spyhops up from the bottom edge, huge and
+  // side-on, showing only her front half or less, and holds you in her eye like prey. Only from the menu: on her own she does the small spyhop
+  // above, so nothing looms up unasked.
+  stalk: {
+    dur: 15,
+    begin(a, o) { setUp(a, o); a.offscreen = true; },
+    step(a, o, t) {
+      if (t < 3.4) {                                   // down and gone
+        o.pose.y = lerp(a.y0, o.H() + o.size() * 1.3, smooth(t / 2.4));
+        o.pose.x += a.dir * 50 * a.dt;
+        o.pose.speed = 55;
+        a.pitch = -1.25 * smooth(t / 0.9);
+        a.swing = 1.4;
+        return;
+      }
+      if (once(a, t, 3.4)) {                           // out of sight: grow, and stand upright
+        o.pose.depth = -4;
+        o.pose.pitch = 1.45;
+        o.pose.yaw = a.dir * Math.PI * 0.49;
+        a.len = o.size();
+        o.pose.x = o.W() / 2;
+        a.below = o.H() + a.len * 0.65;
+        a.up = o.H() + a.len * 0.1;                    // about 40% of her shows above the edge
+      }
+      o.pose.speed = 4;
+      if (t < 12.8) {
+        const stare = smooth((t - 6) / 1.2) * (1 - smooth((t - 10.6) / 0.6));
+        const rise = smooth((t - 3.4) / 3) * (1 - smooth((t - 11) / 1.8));
+        // slow to surface, then creeping a little higher while she watches
+        o.pose.y = lerp(a.below, a.up, rise) - smooth((t - 6.4) / 4.2) * rise * o.H() * 0.025;
+        a.depth = -4;
+        a.pitch = 1.45;
+        a.yaw = a.dir * Math.PI * 0.49;                // side-on
+        a.tilt = a.dir * 0.4 * stare;                  // the head swings round to fix on you
+        a.nod = -0.16 * stare;                         // and lowers, to look down at you
+        a.swim = 0.35 - 0.3 * stare;                   // everything else goes still
+        a.swing = 0.5;
+        return;
+      }
+      if (once(a, t, 12.8)) {                          // her usual size again, from below
+        o.pose.depth = 0.3;
+        o.pose.pitch = 0.5;
+        a.below = o.H() + o.size();
+        o.pose.x = o.W() / 2;
+      }
+      a.depth = 0.3;
+      o.pose.speed = 55;
+      o.pose.y = lerp(a.below, o.H() * 0.65, smooth((t - 12.8) / 2.2));
+    }
+  },
+
   // dive, then leap clear, bowed and on her back at the top, and come down on her side
   breach: {
     dur: 5.2,

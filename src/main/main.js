@@ -58,7 +58,7 @@ const ACTION_MENU = [
     ['close', 'Come close'], ['screen', 'Swim to the other screen']]],
   ['Tricks', [['roll', 'Barrel roll'], ['doubleroll', 'Double spin'], ['corkscrew', 'Corkscrew'],
     ['backflip', 'Backflip'], ['frontflip', 'Frontflip'], ['breach', 'Breach'], ['tailslap', 'Tail slap'],
-    ['spyhop', 'Spyhop'], ['bellyup', 'Belly-up'], ['dance', 'Dance']]],
+    ['stalk', 'Spyhop and stare'], ['bellyup', 'Belly-up'], ['dance', 'Dance']]],
   ['Expressions', [['hello', 'Say hello'], ['greet', 'Greet (nod)'], ['happy', 'Happy'], ['shy', 'Shy'],
     ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk']]],
   ['Rest', [['corner', 'Rest in a corner'], ['float', 'Float'], ['nap', 'Nap (half-brain sleep)'],

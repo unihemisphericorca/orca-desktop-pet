@@ -1,5 +1,10 @@
 # Development log
 
+## 2026-12-09, version 1.12.0
+
+- Menu Spyhop is now a stare: she dives away, rises huge from the bottom edge showing only her
+  front, and watches you. The small spyhop she does by herself is unchanged
+
 ## 2026-12-09, version 1.11.1
 
 - Breach: body bowed and belly up at the top of the leap

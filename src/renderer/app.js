@@ -742,7 +742,8 @@ function updateState(dt) {
   }
 
   if (state.name !== S.FACE && state.name !== S.ACT && state.name !== S.FOLLOW) pose.jaw = spring(pose.jaw, 0, dt, 3);
-  if (state.name !== S.CROSS && state.name !== S.ARRIVE) clampToScreen();
+  // an action may take her off the edge on purpose
+  if (state.name !== S.CROSS && state.name !== S.ARRIVE && !(act && act.offscreen)) clampToScreen();
 }
 
 // ---------------------------------------------------------------- render loop
@@ -794,7 +795,8 @@ function frame() {
 
   if (!frozen && state.name !== S.DRAG) updateState(dt);
   const depthGap = (frozen || state.name === S.DRAG) ? 0 : depthAim - pose.depth;
-  pose.depth += depthGap * (1 - Math.exp(-0.3 * dt));      // slow, so it reads as swimming
+  // slow, so it reads as swimming; but if a stare is cut short she shrinks back promptly
+  pose.depth += depthGap * (1 - Math.exp(-(pose.depth < 0 ? 2.5 : 0.3) * dt));
 
   uniforms.uTime.value = t;
   // tail beat rate follows her speed: ~0.22 Hz resting, ~0.55 Hz cruising

@@ -35,7 +35,7 @@ Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest
 | Action | What real orcas are doing |
 | --- | --- |
 | Breathe | Surfacing to take air |
-| Spyhop | Standing upright to look above the water |
+| Spyhop and stare | Dives out of sight, then spyhops up from the bottom edge, huge and side-on, and stares at you (on her own she only does a small spyhop) |
 | Breach | Leaping clear, body bowed and belly up at the top, then falling back |
 | Porpoise | Travelling fast in low leaps |
 | Tail slap | Slapping with the flukes |
