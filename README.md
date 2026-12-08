@@ -2,76 +2,82 @@
 
 > This orca was a desktop pet built for fun, because of my love for orcas.
 
-A small, glassy orca that swims across your desktop. She floats above your windows on a
-transparent, click-through overlay, rests in the corners when you're working, does the
-occasional barrel roll, and carries a little Spotify card when you click her.
+A small 3D orca that swims across your desktop on a transparent, click-through overlay.
+She rests in the corners while you work, rolls now and then, and carries a Spotify card
+when you click her.
 
 ![The orca swimming on a desktop](docs/screenshot.png)
 
----
+> **Status of 1.2.0 (macOS support and fixes): syntax-checked only, not yet run.**
+> If something fails, the Windows build in [Releases](../../releases) is still 1.1.2.
+> Details: [development log](docs/DEVLOG.md).
 
-## What she does
+## Controls
 
 | Action | What happens |
 | --- | --- |
-| **Single click** | A translucent glass card appears and she stays where she is, looking around |
-| **Single click again** | The card closes and she swims off again |
-| **Double click** | Barrel roll — belly toward you, nose over tail |
-| **Right click** | Releases her (same as a second click) |
-| **Click and drag** | Pick her up and put her anywhere on screen |
-| **Tray icon → Quit** | Closes the app |
+| Click | She stays put and the music card appears |
+| Click again, or right click | The card closes and she swims off |
+| Double click | Barrel roll |
+| Click and drag | Move her; she rests where you drop her for a while |
+| Menu bar / tray icon | Skin, hide (focus mode), settings folder, Spotify, quit |
 
-She rests near corners about 80% of the time so she doesn't get in the way, swims in slow
-circles and figure-eights across the screen otherwise, and her tail beat speeds up when she
-swims faster and slows to a drift when she's resting.
+## Start her on a Mac, step by step
 
----
-
-## Install on Windows
-
-1. Download **`OrcaPet.exe`** from the [Releases](../../releases) page.
-2. Put it anywhere you like — Desktop, `D:\Apps`, doesn't matter. There's no installer.
-3. Double-click it. She appears in the bottom-right of your screen.
-4. Windows SmartScreen may say *"Windows protected your PC"* — that's normal for an unsigned
-   indie app. Click **More info → Run anyway**.
-5. To close her: right-click the **orca icon in the system tray** → **Quit Orca**.
-
-That's it. Nothing to configure, no account, no network calls.
-
----
-
-## Install on macOS
-
-macOS builds have to be produced on a Mac (Apple doesn't allow cross-compiling the app
-bundle from Windows), so there's no ready-made `.dmg` in Releases unless one is added later.
-Building it yourself takes about two minutes:
-
-1. Install **Node.js 20 or newer** — <https://nodejs.org> (pick the LTS installer).
-2. Open **Terminal** and check it worked:
+1. **Install Node.js 20 or newer** from <https://nodejs.org> (LTS). Check it in Terminal:
    ```bash
    node -v
    ```
-3. Clone the repo and install dependencies:
+2. **Download the project:**
    ```bash
    git clone https://github.com/unihemisphericorca/orca-desktop-pet.git
+   ```
+3. **Go into the folder:**
+   ```bash
    cd orca-desktop-pet
+   ```
+4. **Install the building blocks** (into this folder only; needs internet the first time):
+   ```bash
    npm install
    ```
-4. Build the app bundle:
+   `npm` may report vulnerabilities, mostly because Electron 33 is old. Upgrading is on the
+   to-do list; do it before sharing builds with anyone.
+5. **Wake her up:**
    ```bash
-   npm run dist:mac
+   npm start
    ```
-5. The finished app lands in `dist/mac-arm64/Orca Pet.app` (or `dist/mac/` on Intel).
-   Drag it to your **Applications** folder and open it.
+   She has no Dock icon. Look for the small orca in the **menu bar**.
+6. **Put her to sleep:** menu bar orca → **Quit Orca** (or press Ctrl+C in Terminal).
 
-First launch will be blocked by Gatekeeper because the app isn't signed: right-click the
-app → **Open** → **Open** again. After the first time it opens normally.
+### Make it a normal app (no Terminal needed afterwards)
 
-**macOS permissions:** you may need to allow the app under
-**System Settings → Privacy & Security → Accessibility** for the overlay to float above
-other windows. Clicking through empty space works out of the box.
+```bash
+npm run dist:mac
+```
 
----
+On an Intel Mac the app is `dist/mac/Orca Pet.app` (`dist/mac-arm64/` on Apple silicon).
+Drag it into **Applications** and open it. To start her at login: **System Settings →
+General → Login Items → +**.
+
+An app you build yourself normally opens straight away. If macOS blocks a copy that came
+from somewhere else, use **System Settings → Privacy & Security → Open Anyway**.
+No Accessibility permission is needed.
+
+## Windows
+
+Download `OrcaPet.exe` from [Releases](../../releases) and double-click it. SmartScreen may
+warn because the app is unsigned: **More info → Run anyway**. Quit from the tray icon.
+
+## If something goes wrong
+
+| What you see | What to try |
+| --- | --- |
+| `command not found: npm` | Install Node.js, then open a new Terminal window |
+| Nothing appears | Check the menu bar icon is not set to hide her; read `orca.log` |
+| `npm start` fails | Run `npm install` again and read the first error line |
+
+`orca.log` is in the project folder when run from source, and in
+`~/Library/Application Support/Orca Pet/` for the built Mac app.
 
 ## Spotify (optional)
 
@@ -106,8 +112,9 @@ app — anyone can unzip an `.exe`, so shipping a secret in it would leak it.
 
 ### Step 3 — Tell the app your Client ID
 
-Create a file named **`spotify.json`** in the **same folder as `OrcaPet.exe`**
-(or in the project folder if you run from source):
+Create a file named **`spotify.json`**. On Windows put it in the **same folder as
+`OrcaPet.exe`**; for the built Mac app put it in `~/Library/Application Support/Orca Pet/`
+(menu bar → **Open settings folder**); from source put it in the project folder (the one with `package.json`):
 
 ```json
 {
@@ -143,39 +150,21 @@ To revoke, use tray → **Disconnect Spotify**, and remove the app at
 | --- | --- |
 | Card says "Add spotify.json, then connect" | The file is missing or the key is spelled wrong |
 | Browser shows `INVALID_CLIENT: Invalid redirect URI` | The Redirect URI in the dashboard isn't exactly `http://127.0.0.1:8888/callback` |
-| Nothing happens on "Connect Spotify…" | Another program is using port 8888 — change the port in both `spotify.js` and the dashboard |
+| Nothing happens on "Connect Spotify…" | Another program is using port 8888 — change the port in both `src/main/spotify.js` and the dashboard |
 | Card says "Reconnect needed" | The refresh token expired or was revoked — Disconnect, then Connect again |
 | Nothing visible happens | A dialog now explains the failure, and `orca.log` next to the exe has the details |
 
----
+## What is in the folder
 
-## Run from source (any OS)
-
-```bash
-git clone https://github.com/unihemisphericorca/orca-desktop-pet.git
-cd orca-desktop-pet
-npm install
-npm start
+```
+src/main/       the desktop window, menu bar icon, Spotify (runs in Node)
+src/renderer/   the orca herself: page, 3D drawing, swimming logic
+assets/         the 3D model and icons (assets/source/ keeps the untouched original)
+tools/          Blender and debugging helper scripts
+docs/           how it works, development log, screenshot
 ```
 
----
-
-## How she's built
-
-- **Electron** for a transparent, frameless, always-on-top overlay with per-region
-  click-through — a normal browser tab cannot float above other applications.
-- **Three.js** for the 3D orca, loaded from a GLB with its own PBR textures.
-- **A tiny state machine** (`swim`, `patrol`, `rest`, `circle`, `face`, `roll`, `drag`) with
-  critically-damped springs instead of animation clips, so transitions never snap.
-- **A vertex shader** carries the swim stroke: a travelling wave weighted toward the tail
-  flukes, its rate and amplitude driven by her actual speed.
-- **HTML/CSS** for the glass music card, so the text stays crisp and the blur is real
-  `backdrop-filter` rather than a rendered texture.
-
-The swimming model follows real cetacean mechanics: forward-only propulsion, a vertical
-(dorsoventral) tail stroke, head-led turning, and no backwards movement ever.
-
----
+Want to understand or change her? Read **[How it works](docs/HOW-IT-WORKS.md)**.
 
 ## Credits
 
@@ -189,12 +178,9 @@ The orca model is **"Orca Killer Whale" by Lippanen** on Sketchfab, licensed
 The dorsal fin was gently rounded from the original mesh; the rest of the geometry is
 untouched.
 
----
+## Known limits
 
-## Fine print
-
-- The Spotify card needs **your own Client ID** (see the Spotify section above). Until it's
-  connected it says so rather than inventing a track.
-- Multi-monitor support is not implemented; she lives on the display the app starts on.
-- She's an unsigned build, so both Windows and macOS will warn on first launch. That's
-  expected, not a sign anything is wrong.
+- One monitor only (the primary one).
+- The mouth does not move: the model has no jaw bone.
+- She floats above full-screen apps, so hide her before presenting or screen sharing.
+- Unsigned build, so macOS or Windows may warn on first launch.

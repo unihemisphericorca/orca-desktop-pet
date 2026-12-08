@@ -14,7 +14,7 @@ let H = window.innerHeight;
 const MARGIN = 120;            // keeps flukes and fins off the edges
 
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // retina full-screen is costly
 renderer.setSize(W, H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -163,7 +163,7 @@ function makePearlMaterial(src) {
 }
 
 const loader = new GLTFLoader();
-loader.load('assets/orca-bought.glb', (gltf) => {
+loader.load('../../assets/orca-bought.glb', (gltf) => {
   const inner = new THREE.Group();
   inner.add(gltf.scene);
   inner.updateMatrixWorld(true);
@@ -207,6 +207,8 @@ loader.load('assets/orca-bought.glb', (gltf) => {
   const targetPx = Math.max(160, Math.min(380, W * 0.185));
   pivot.scale.setScalar((targetPx * worldPerPx) / size.z);
   window.__targetPx = targetPx;
+  HALF_LEN = targetPx / 2;
+  layoutCorners();
   window.__bodyLen = size.z;
   root.add(pivot);
 
@@ -275,15 +277,21 @@ const aim = { x: pose.x, y: pose.y };
 const CRUISE = 58;       // px/s — inside the 35-85 spec band
 const TURN_RATE = 1.25;  // rad/s — a 180 takes ~2.5 s
 
-// Rest anchors are inset further than the swim margin: her body is ~400 px long, so a
-// corner at the raw margin leaves her nose or flukes hanging off the stage.
-const REST_X = W * 0.34, REST_Y = H * 0.30;
-const CORNERS = [
-  { x: W - REST_X, y: H - REST_Y },
-  { x: REST_X, y: H - REST_Y },
-  { x: W - REST_X, y: REST_Y },
-  { x: REST_X, y: REST_Y }
-];
+// Rest anchors sit just far enough in that her nose and flukes stay on screen, so she
+// really rests in a corner and leaves the middle for your work.
+let HALF_LEN = 125;            // px, half her visible length (set once the model loads)
+const HALF_HGT = 95;
+let CORNERS = [];
+function layoutCorners() {
+  const x = HALF_LEN + 24, y = HALF_HGT + 40;
+  CORNERS = [
+    { x: W - x, y: H - y },
+    { x, y: H - y },
+    { x: W - x, y },
+    { x, y }
+  ];
+}
+layoutCorners();
 
 const S = {
   REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face', PATROL: 'patrol',
@@ -346,6 +354,7 @@ function nearestCorner() {
 }
 
 function goRest() {
+  state.home = null;
   const c = nearestCorner();
   aim.x = c.x; aim.y = c.y;
   enter(S.REST);
@@ -353,6 +362,7 @@ function goRest() {
 }
 
 function goExplore() {
+  state.home = null;
   // exploration stays near the edges, never straight through the middle
   const edge = Math.floor(rand(0, 4));
   const t = rand(0.15, 0.85);
@@ -433,9 +443,6 @@ function steer(dt, targetX, targetY, speedScale = 1) {
   return dist;
 }
 
-let HALF_LEN = (window.__targetPx || 250) / 2;   // px, half her visible length
-const HALF_HGT = 95;
-
 function clampToScreen() {
   const mx = HALF_LEN, my = HALF_HGT;
   if (pose.x < mx) { pose.x = mx; pose.heading = 0; pose.speed *= 0.5; }
@@ -459,7 +466,7 @@ function updateState(dt) {
   switch (state.name) {
     case S.REST: {
       // station-keeping: she floats near the anchor, never fully frozen
-      const c = nearestCorner();
+      const c = state.home || nearestCorner();     // where you put her wins over a corner
       aim.x = c.x + Math.sin(t * 0.35) * 7;
       aim.y = c.y + Math.cos(t * 0.28) * 5;
       const d = steer(dt, aim.x, aim.y, 0.28);
@@ -579,7 +586,11 @@ function updateState(dt) {
     case S.SETTLE: {
       pose.speed = spring(pose.speed, 0, dt, 3);
       pose.jaw = spring(pose.jaw, 0, dt, 4);
-      if (state.t > 2.2) { enter(S.REST); state.until = now() + rand(20, 60); }
+      if (state.t > 2.2) {
+        state.home = { x: pose.x, y: pose.y };
+        enter(S.REST);
+        state.until = now() + rand(60, 120);
+      }
       break;
     }
 
@@ -598,8 +609,29 @@ let swimPhase = 0;
 let frozen = false;         // test hook: stop the steering so a pose can be inspected
 const proj = new THREE.Vector3();
 
+// pose.x/y are screen pixels: cast through that pixel onto the z=0 plane so she is drawn
+// exactly where the logic (corners, dragging, clicks) thinks she is.
+const placeRay = new THREE.Raycaster();
+const placeNdc = new THREE.Vector2();
+const swimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+function placeAt(px, py, out) {
+  placeNdc.set((px / W) * 2 - 1, -(py / H) * 2 + 1);
+  placeRay.setFromCamera(placeNdc, camera);
+  placeRay.ray.intersectPlane(swimPlane, out);
+}
+
+let paused = false;
+if (window.pet && window.pet.onPaused) window.pet.onPaused((on) => { paused = on; });
+
 function frame() {
   const t = now();
+  // 30 fps while resting, 60 while active, nothing while hidden: saves battery and fan
+  const fps = state.name === S.REST ? 30 : 60;
+  if (paused || t - last < 1 / fps - 0.004) {
+    if (paused) last = t;
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min(0.05, t - last);
   last = t;
 
@@ -624,7 +656,7 @@ function frame() {
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
-    root.position.set((pose.x / W - 0.5) * 6.4, -(pose.y / H - 0.5) * 4.0, 0);
+    placeAt(pose.x, pose.y, root.position);
     root.rotation.y = yaw;
     root.rotation.z = -pose.roll * 0.5;
     root.rotation.x = clamp(Math.sin(pose.heading) * 0.12, -0.2, 0.2) + (state.spin || 0);
@@ -637,8 +669,8 @@ function frame() {
     proj.copy(headPoint).project(camera);
     const sx = (proj.x * 0.5 + 0.5) * W;
     const sy = (-proj.y * 0.5 + 0.5) * H;
-    bubble.style.left = sx.toFixed(1) + 'px';
-    bubble.style.top = (sy - 58).toFixed(1) + 'px';
+    bubble.style.left = clamp(sx, 180, W - 180).toFixed(1) + 'px';
+    bubble.style.top = Math.max(180, sy - 58).toFixed(1) + 'px';
     const scale = clamp(0.55 + 180 / Math.max(300, sy + 420), 0.62, 0.86);
     bubble.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
   }
@@ -682,7 +714,7 @@ function frame() {
       shadowEl.style.height = sh.toFixed(0) + 'px';
       shadowEl.style.left = (rx + rw / 2).toFixed(0) + 'px';
       shadowEl.style.top = (ry + rh + sh * 0.5).toFixed(0) + 'px';
-      shadowEl.style.opacity = (0.50 * pose.zoom).toFixed(2);
+      shadowEl.style.opacity = '0.5';
     }
   }
 
@@ -717,6 +749,9 @@ canvas.addEventListener('pointermove', (e) => {
     const dy = e.clientY - press.y;
     if (!press.moved && Math.hypot(dx, dy) > DRAG_PX) {
       press.moved = true;
+      if (window.pet) window.pet.dragging(true);
+      held = false;
+      bubble.classList.remove('show');
       enter(S.DRAG);                 // cancel navigation immediately
       pose.speed = 0;
     }
@@ -768,6 +803,7 @@ canvas.addEventListener('pointerup', (e) => {
   try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
 
   if (wasDrag) {
+    if (window.pet) window.pet.dragging(false);
     // released: this position is now the user's anchor and outranks corner preference
     enter(S.SETTLE);
     aim.x = pose.x; aim.y = pose.y;
@@ -775,6 +811,14 @@ canvas.addEventListener('pointerup', (e) => {
     if (held) release();            // click again: bubble away, she swims free
     else hold();                    // first click: bubble appears, she stays put
   }
+});
+
+// if the OS takes the pointer away mid-drag, put her down instead of leaving her stuck
+canvas.addEventListener('pointercancel', () => {
+  if (!press) return;
+  press = null;
+  if (window.pet) window.pet.dragging(false);
+  if (state.name === S.DRAG) enter(S.SETTLE);
 });
 
 function resizeToViewport() {
@@ -791,11 +835,14 @@ function resizeToViewport() {
     pivot.scale.setScalar((targetPx * worldPerPx) / window.__bodyLen);
     HALF_LEN = targetPx / 2;
   }
+  layoutCorners();
+  state.home = null;          // an old drop point may be off the new screen
 }
 
 window.addEventListener('resize', resizeToViewport);
 
 window.addEventListener('click', (e) => {
+  if (bubble.contains(e.target)) return;       // play / skip must not close the card
   if (held && e.target === canvas) {
     // canvas clicks are already handled above; this covers everything else in the window
     return;
@@ -891,12 +938,12 @@ document.querySelectorAll('.controls button').forEach((b) => {
 });
 
 // ---------------------------------------------------------------- pearl / natural swap
-let naturalSkin = false;
+let naturalSkin = true;
 
 function setNatural(on) {
   naturalSkin = on;
-  if (!body) return;
-  body.traverse((o) => {
+  if (!pivot) return;
+  pivot.traverse((o) => {
     if (!o.isMesh || !o.userData.pearlMat) return;
     o.material = on ? o.userData.naturalMat : o.userData.pearlMat;
   });

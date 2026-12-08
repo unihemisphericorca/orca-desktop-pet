@@ -1,0 +1,47 @@
+# How it works (and how to change her)
+
+## Two halves
+
+An Electron app is two programs that pass messages:
+
+- **Main process** (`src/main/main.js`): creates a see-through window the size of your
+  screen, the menu bar icon, and talks to Spotify.
+- **Renderer** (`src/renderer/app.js`): a web page that draws the orca with Three.js.
+- **Preload** (`src/main/preload.js`): the only doorway between them, so the page cannot
+  touch your files.
+
+## Key ideas
+
+| Idea | In plain words |
+| --- | --- |
+| Click-through | The window ignores your mouse unless the cursor is over her |
+| State machine | She is always in one mode (swim, rest, face, drag, roll) with rules for switching |
+| Steering | She has a heading and can only move nose-first, turning a little at a time |
+| Vertex shader | A wave bends the model's tail on the graphics card, so no animation file is needed |
+| Spring | Values ease toward a target instead of jumping |
+| Raycast | A line from the camera through a pixel, used to place her and to detect clicks |
+
+## Things you can tweak
+
+All in `src/renderer/app.js`. Save, then run `npm start` again.
+
+| Change | Look for |
+| --- | --- |
+| Swimming speed | `CRUISE` |
+| How fast she turns | `TURN_RATE` |
+| Size | `targetPx` (appears twice) |
+| Rest duration | `rand(20, 60)` in `goRest` |
+| Colours of the pearl skin | `PEARL` |
+| Frame rate | `const fps =` |
+
+## What changed in 1.2.0, and why
+
+| Change | Why |
+| --- | --- |
+| Mac settings saved in Application Support | An app should not write inside itself |
+| Panel window that accepts the first click | Clicking her should not steal focus from your work |
+| Pixel position converted with a raycast | The old fixed numbers drew her away from where the logic thought she was |
+| Pointer held during a drag | A fast drag could leave her stuck |
+| Pearl toggle, shadow, card buttons | Each had a small code error |
+| 30 fps at rest, none while hidden | Less battery and fan use (not yet measured) |
+| `src/main` and `src/renderer` folders | Each half in its own place |

@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog } = require('electron');
 const { Spotify } = require('./spotify');
+const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
     fs.appendFileSync(path.join(dataDir(), 'orca.log'),
@@ -24,10 +25,19 @@ let rebuildTrayMenu = null;   // rebuilt so the Spotify label reflects the curre
 // Portable builds unpack to a temp dir, so config and tokens live next to the .exe
 // instead — otherwise the Spotify login would be forgotten on every launch.
 function dataDir() {
-  if (!app.isPackaged) return __dirname;                       // running from source
+  if (!app.isPackaged) return ROOT;                           // running from source
+  // macOS: never write inside the .app bundle (read-only in places, and lost on update)
+  if (process.platform === 'darwin') {
+    const dir = app.getPath('userData');
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
   return process.env.PORTABLE_EXECUTABLE_DIR                    // portable .exe: its own folder
     || path.dirname(process.execPath);
 }
+const isMac = process.platform === 'darwin';
+let naturalSkin = true;      // remembered so a tray rebuild keeps the checkbox honest
+let dragging = false;        // while true the window must keep receiving the mouse
 let clickThrough = true;
 let orcaRects = null;        // {x, y, w, h} in window CSS px, reported by the renderer
 
@@ -50,6 +60,9 @@ function createWindow() {
     focusable: true,           // required for Windows to deliver clicks; focus is
                               // released again immediately after a click
     alwaysOnTop: true,
+    // macOS: a non-activating panel that reacts to the first click, so petting her does
+    // not pull focus away from the app you are working in
+    ...(isMac ? { type: 'panel', acceptFirstMouse: true, fullscreenable: false } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -60,10 +73,10 @@ function createWindow() {
 
   // 'screen-saver' is the highest normal level: above full-screen apps and the taskbar.
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac });
   win.setIgnoreMouseEvents(true, { forward: true });
 
-  win.loadFile(path.join(__dirname, 'index.html'));
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
   win.webContents.on('render-process-gone', (_e, d) => log('RENDER GONE', JSON.stringify(d)));
@@ -73,10 +86,10 @@ function createWindow() {
 
   // Self-check screenshot: only while developing. In a packaged build it wrote into the
   // read-only asar and did nothing but waste a capture on every launch.
-  if (!app.isPackaged) {
+  if (!app.isPackaged && process.env.ORCA_DEBUG) {
     setTimeout(() => {
       win.webContents.capturePage().then((img) => {
-        fs.writeFileSync(path.join(__dirname, 'shot-window.png'), img.toPNG());
+        fs.writeFileSync(path.join(ROOT, 'shot-window.png'), img.toPNG());
         log('captured own window', JSON.stringify(img.getSize()));
       }).catch((e) => log('capture failed', String(e)));
     }, 2500);
@@ -90,7 +103,7 @@ function createWindow() {
       }, 2200);
       setTimeout(() => {
         win.webContents.capturePage().then((img) => {
-          fs.writeFileSync(path.join(__dirname, 'docs', 'screenshot.png'), img.toPNG());
+          fs.writeFileSync(path.join(ROOT, 'docs', 'screenshot.png'), img.toPNG());
           log('screenshot saved');
           app.quit();
         }).catch((e) => log('shot failed', String(e)));
@@ -131,7 +144,7 @@ function createWindow() {
           if (code) win.webContents.executeJavaScript(code).catch((e) => log('test step failed', name, String(e)));
           setTimeout(() => {
             win.webContents.capturePage().then((img) => {
-              fs.writeFileSync(path.join(__dirname, `test-${name}.png`), img.toPNG());
+              fs.writeFileSync(path.join(ROOT, `test-${name}.png`), img.toPNG());
               log('test capture', name);
             }).catch((e) => log('test capture failed', name, String(e)));
           }, 600);
@@ -158,7 +171,7 @@ ipcMain.on('orca-rect', (_evt, rects) => {
 });
 
 ipcMain.on('hit-test', (_evt, overOrca) => {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || dragging) return;
   const wantClickThrough = !overOrca;
   if (wantClickThrough === clickThrough) return;
   clickThrough = wantClickThrough;
@@ -169,7 +182,7 @@ ipcMain.on('hit-test', (_evt, overOrca) => {
 // driven from the OS cursor position compared against the orca's reported screen rectangle.
 function startHitTesting() {
   setInterval(() => {
-    if (!win || win.isDestroyed() || !orcaRects) return;
+    if (!win || win.isDestroyed() || !orcaRects || dragging || !win.isVisible()) return;
     let inside = false;
     try {
       const pt = screen.getCursorScreenPoint();
@@ -192,6 +205,10 @@ function startHitTesting() {
     }
   }, 45);
 }
+
+// A fast drag can outrun her reported rectangle; without this the window would turn
+// click-through mid-drag and never see the mouse button come up.
+ipcMain.on('dragging', (_evt, on) => { dragging = !!on; });
 
 ipcMain.on('release-focus', () => { if (win && !win.isDestroyed()) win.blur(); });
 
@@ -218,6 +235,7 @@ ipcMain.on('move-by', (_evt, dx, dy) => {
 });
 
 app.whenReady().then(() => {
+  if (isMac && app.dock) app.dock.hide();   // she lives in the menu bar, not the Dock
   createWindow();
   startHitTesting();
 
@@ -228,7 +246,8 @@ app.whenReady().then(() => {
   spotify.startPolling();
 
   // Tray icon so the pet can always be quit or paused, even while click-through is on.
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  let icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
+  if (isMac && !icon.isEmpty()) icon = icon.resize({ width: 18, height: 18 });
   if (!icon.isEmpty()) {
     tray = new Tray(icon);
     tray.setToolTip('Orca');
@@ -238,9 +257,23 @@ app.whenReady().then(() => {
       {
         label: 'Natural colours (uncheck for pearl skin)',
         type: 'checkbox',
-        checked: true,
-        click: (item) => { if (win && !win.isDestroyed()) win.webContents.send('natural-mode', item.checked); }
+        checked: naturalSkin,
+        click: (item) => {
+          naturalSkin = item.checked;
+          if (win && !win.isDestroyed()) win.webContents.send('natural-mode', item.checked);
+        }
       },
+      {
+        label: 'Hide orca (focus mode)',
+        type: 'checkbox',
+        checked: !!win && !win.isVisible(),
+        click: (item) => {
+          if (!win || win.isDestroyed()) return;
+          win.webContents.send('paused', item.checked);   // stop rendering while hidden
+          if (item.checked) win.hide(); else win.showInactive();
+        }
+      },
+      { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
       { type: 'separator' },
       {
         label: spotify && spotify.isConnected() ? 'Reconnect Spotify…' : 'Connect Spotify…',
