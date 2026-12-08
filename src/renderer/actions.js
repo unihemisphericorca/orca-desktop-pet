@@ -1,6 +1,7 @@
 // Things real orcas do. Each action runs for `dur` seconds; step() moves her and may set
 // overrides on `a`: pitch (nose up is positive), swing (tail beat), swim (0 stops the body
-// wave), tail and nod (only the tail or head bends), tilt, yaw (turn to face), flip, jaw.
+// wave), tail and nod (only the tail or head bends), arch (bows the back), tilt, yaw (turn to face),
+// flip, jaw.
 // Her mouth stays shut unless an action sets jaw (only the fish bite does).
 // The app passes in `o`, its view of the orca (see app.js).
 
@@ -59,7 +60,7 @@ export const ACTIONS = {
     }
   },
 
-  // dive, then leap clear and come back down on her side
+  // dive, then leap clear, bowed and on her back at the top, and come down on her side
   breach: {
     dur: 5.2,
     spins: true,
@@ -79,7 +80,11 @@ export const ACTIONS = {
         o.pose.y = a.base - Math.sin(p * Math.PI) * (a.base - a.apex);
         o.pose.x += a.dir * 120 * a.dt;
         a.pitch = Math.cos(p * Math.PI) * 1.15;
-        o.state.spin = smooth((p - 0.3) / 0.6) * 1.5;
+        // over onto her back for the top of the leap, then on round to land on her side
+        o.state.spin = Math.PI * smooth((p - 0.08) / 0.4) - (Math.PI - 1.5) * smooth((p - 0.68) / 0.32);
+        // the whole body bows like a bridge, whichever way up she is; the tail goes quiet
+        a.arch = 0.2 * Math.sin(p * Math.PI) * Math.cos(o.state.spin);
+        a.swim = 1 - 0.75 * Math.sin(p * Math.PI);
       } else {                                         // splashdown
         a.pitch = 0;
         o.state.spin = 1.5 * (1 - smooth((t - 4) / 1.1));

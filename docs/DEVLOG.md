@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.11.1
+
+- Breach: body bowed and belly up at the top of the leap
+
 ## 2026-12-09, version 1.11.0
 
 - Follow my pointer now reacts like a desktop pet: notices, chases, waits, dozes, wakes

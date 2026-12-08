@@ -36,7 +36,7 @@ Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest
 | --- | --- |
 | Breathe | Surfacing to take air |
 | Spyhop | Standing upright to look above the water |
-| Breach | Leaping clear and falling back |
+| Breach | Leaping clear, body bowed and belly up at the top, then falling back |
 | Porpoise | Travelling fast in low leaps |
 | Tail slap | Slapping with the flukes |
 | Barrel roll, belly-up swim | Play |

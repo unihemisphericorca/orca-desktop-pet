@@ -141,7 +141,7 @@ const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: 
 
 let act = null;          // the orca behaviour being performed, see actions.js
 // what an action may override on any frame
-const OVERRIDES = ['pitch', 'swing', 'swim', 'tail', 'nod', 'tilt', 'yaw', 'flip', 'jaw', 'depth'];
+const OVERRIDES = ['pitch', 'swing', 'swim', 'tail', 'nod', 'tilt', 'yaw', 'flip', 'jaw', 'depth', 'arch'];
 
 function enter(name) {
   if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
