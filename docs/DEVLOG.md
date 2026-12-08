@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.9.2
+
+- Icon redrawn as a flat leaping orca, glowing blue on navy; the menu bar uses the same shape
+
 ## 2026-12-09, version 1.9.1
 
 - New, cuter app and menu bar icons, drawn in `assets/source`
