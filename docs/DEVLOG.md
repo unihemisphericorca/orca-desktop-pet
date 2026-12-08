@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.8.0
+
+- Follow my pointer: started from the menu, stops on a click or after a minute
+
 ## 2026-12-09, version 1.7.0
 
 - Electron 33.4.11 to 45.6.1. 36 s samples: 18% of one core and 418 MB from source, 25% and

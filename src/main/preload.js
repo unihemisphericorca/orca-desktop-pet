@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('pet', {
   onFocus: (cb) => ipcRenderer.on('focus', (_e, what) => cb(what)),
   onNudge: (cb) => ipcRenderer.on('nudge', () => cb()),
   nudgeDone: () => ipcRenderer.send('nudge-done'),
+  follow: (on) => ipcRenderer.send('follow', on),
+  onPointer: (cb) => ipcRenderer.on('pointer', (_e, at) => cb(at)),
   onMoods: (cb) => ipcRenderer.on('moods', (_e, on) => cb(on)),
   onPerf: (cb) => ipcRenderer.on('perf', (_e, name) => cb(name)),
   onPaused: (cb) => ipcRenderer.on('paused', (_e, on) => cb(on)),

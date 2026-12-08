@@ -52,7 +52,7 @@ const SKIN_MENU = [
 ];
 // what the Actions menu offers, grouped
 const ACTION_MENU = [
-  ['Swim', [['explore', 'Explore'], ['sprint', 'Sprint'], ['glide', 'Glide'], ['circle', 'Circle'],
+  ['Swim', [['follow', 'Follow my pointer'], ['explore', 'Explore'], ['sprint', 'Sprint'], ['glide', 'Glide'], ['circle', 'Circle'],
     ['figure8', 'Figure-eight'], ['dive', 'Dive'], ['ascend', 'Ascend'], ['porpoise', 'Porpoise'],
     ['breathe', 'Breathe'], ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], ['far', 'Swim far away'],
     ['close', 'Come close'], ['screen', 'Swim to the other screen']]],
@@ -157,6 +157,17 @@ function startClocks() {
 }
 
 ipcMain.on('nudge-done', restartNudgeClock);
+
+// while she follows the pointer, tell her where it is (in her window's coordinates)
+let pointerFeed = null;
+ipcMain.on('follow', (_e, on) => {
+  clearInterval(pointerFeed);
+  pointerFeed = on ? setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    const at = screen.getCursorScreenPoint(), here = win.getBounds();
+    win.webContents.send('pointer', { x: at.x - here.x, y: at.y - here.y });
+  }, 80) : null;
+});
 
 // say hello when you come back after five minutes away
 function watchForReturn() {

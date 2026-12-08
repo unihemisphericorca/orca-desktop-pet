@@ -61,6 +61,11 @@ On by default (menu → **Moods**).
 | Spotify is playing (if connected) | Dances and spins more often |
 | You return after 5 minutes away | Nods hello |
 
+## Follow my pointer
+
+Menu → Actions → Swim → **Follow my pointer**. She swims after it and stops a little short.
+**Click her** to stop, or she stops by herself after a minute. She stays on the screen she is on.
+
 ## Focus timer
 
 Menu → **Focus timer** → 15, 25 or 50 minutes. She goes to a corner and naps, and the minutes left

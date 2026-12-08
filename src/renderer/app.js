@@ -135,7 +135,7 @@ layoutCorners();
 
 const S = {
   REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face',
-  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', NUDGE: 'nudge', CROSS: 'cross', ARRIVE: 'arrive'
+  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', NUDGE: 'nudge', FOLLOW: 'follow', CROSS: 'cross', ARRIVE: 'arrive'
 };
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
@@ -147,6 +147,7 @@ function enter(name) {
   if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
   if (act && act.def.end) act.def.end(act, orcaView);
   if (state.name === S.NUDGE && name !== S.NUDGE) endNudge();
+  if (state.name === S.FOLLOW && name !== S.FOLLOW) window.pet.follow(false);
   act = null;
   state.name = name;
   state.t = 0;
@@ -233,6 +234,31 @@ if (window.pet && window.pet.onFocus) {
   window.pet.onNudge(() => nudge(0));
 }
 
+// ---------------------------------------------------------------- following the pointer
+const FOLLOW_SECONDS = 60;
+let pointer = null;          // where your pointer is, while she follows it
+if (window.pet && window.pet.onPointer) window.pet.onPointer((at) => { pointer = at; });
+
+function startFollow() {
+  enter(S.FOLLOW);
+  pointer = null;
+  depthAim = 0.35;
+  window.pet.follow(true);
+}
+
+// swim toward it but stop short. She never backs away, so you can still reach her.
+function followPointer(dt) {
+  const away = pointer ? Math.hypot(pointer.x - pose.x, pointer.y - pose.y) : 0;
+  const keep = HALF_LEN * depthScale(pose.depth) + 70;
+  if (away > keep) {
+    steer(dt, pointer.x, pointer.y, clamp((away - keep) / 120, 0.4, 3), 2);
+  } else {
+    pose.speed = spring(pose.speed, 0, dt, 3);
+    pose.roll = spring(pose.roll, 0, dt, 2);
+  }
+  if (state.t > FOLLOW_SECONDS) goExplore();
+}
+
 function pickTrick() {
   const list = { calm: OWN_ACTIONS, sleepy: NIGHT_ACTIONS, playful: MUSIC_ACTIONS }[mood()];
   perform(list[Math.floor(Math.random() * list.length)]);
@@ -261,13 +287,14 @@ const orcaView = {
 function perform(name) {
   if (press) return;                    // not while you are holding her
   // a welcome-back nod must not cancel a reminder or wake her from a focus session
-  if (name === 'greet' && (focusing || state.name === S.NUDGE)) return;
+  if (name === 'greet' && (focusing || state.name === S.NUDGE || state.name === S.FOLLOW)) return;
   held = false;
   bubble.classList.remove('show');
   state.home = null;
   if (name === 'screen') { goCross(sides[0]); return; }
   if (name === 'hello') return hold();
   if (name === 'explore') return goExplore();
+  if (name === 'follow') return startFollow();
   if (name === 'roll') return startRoll();
   if (name === 'circle') return goCircle();
   if (name === 'corner') return goRest();
@@ -558,6 +585,10 @@ function updateState(dt) {
       showThought();
       break;
     }
+
+    case S.FOLLOW:
+      followPointer(dt);
+      break;
 
     case S.SETTLE: {
       pose.speed = spring(pose.speed, 0, dt, 3);
@@ -868,7 +899,7 @@ canvas.addEventListener('pointerup', (e) => {
       : e.clientY >= H - 8 ? 'down' : e.clientY <= 8 ? 'up' : null;
     if (edge) goCross(edge);
   } else {
-    if (state.name === S.NUDGE) goExplore();     // thanks: back to swimming
+    if (state.name === S.NUDGE || state.name === S.FOLLOW) goExplore();     // click: back to swimming
     else if (held) release();       // click again: bubble away, she swims free
     else hold();                    // first click: bubble appears, she stays put
   }
