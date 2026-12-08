@@ -8,9 +8,9 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Tested (1.5.0) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
-> run without errors and she crosses between screens, visible on both while she does. CPU and memory were last
-> measured on 1.3.1: about 20% of one core and 340 MB (Balanced, 36-second sample).
+> **Tested (1.5.1) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
+> run without errors and she crosses between screens, visible on both while she does. On Balanced she used about
+> 21% of one CPU core and 345 MB (36-second sample).
 > Not tested: Windows, other Macs, stacked monitors, the packaged app, and long running.
 
 ## Skins
@@ -37,14 +37,14 @@ Right-click her → **Actions**.
 
 | Action | What real orcas are doing |
 | --- | --- |
-| Breathe | Surfacing to blow and take air |
+| Breathe | Surfacing to take air |
 | Spyhop | Standing upright to look above the water |
-| Breach | Leaping clear and crashing back |
+| Breach | Leaping clear and falling back |
 | Porpoise | Travelling fast in low leaps |
-| Tail slap | Smacking the water with the flukes |
+| Tail slap | Slapping with the flukes |
 | Barrel roll, belly-up swim | Play |
 | Echolocate | Clicking and listening for echoes |
-| Bubble ring, chase a fish | Play and hunting |
+| Chase a fish | Hunting |
 | Nap | Resting one half of the brain at a time |
 
 **Two monitors:** she swims across, showing on both screens at once. Drag her to the shared edge, or choose **Actions → Swim to the other screen**.
@@ -52,9 +52,6 @@ She also visits on her own now and then.
 
 There is also: say hello, swim in circles, swim far away, come close and rest in a corner.
 On her own she picks the quieter ones now and then. The actions are silent.
-
-The water is translucent and iridescent (ice blue, turquoise, lavender, pearl): ripples where she
-breaks the surface, ribbons off a fast tail, bubbles and stardust. Bigger moves make bigger splashes.
 
 ## Controls
 

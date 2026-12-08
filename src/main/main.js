@@ -49,7 +49,7 @@ const ACTION_MENU = [
   ['hello', 'Say hello'], null,
   ['breathe', 'Breathe (blow)'], ['spyhop', 'Spyhop (look around)'], ['breach', 'Breach'],
   ['porpoise', 'Porpoise'], ['tailslap', 'Tail slap'], ['roll', 'Barrel roll'], ['bellyup', 'Belly-up swim'], null,
-  ['echolocate', 'Echolocate'], ['bubblering', 'Blow a bubble ring'], ['fish', 'Chase a fish'], null,
+  ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], null,
   ['nap', 'Nap (half-brain sleep)'], ['circle', 'Swim in circles'], ['far', 'Swim far away'],
   ['close', 'Come close'], ['corner', 'Rest in a corner'], ['screen', 'Swim to the other screen']
 ];

@@ -25,7 +25,7 @@ function setUp(a, o) {
 const lowest = (o) => o.H() - o.halfH() - 20;
 
 export const ACTIONS = {
-  // come up for air: the blow is a tall misty spout from the top of her head
+  // come up for air
   breathe: {
     dur: 5,
     begin(a, o) { setUp(a, o); a.top = Math.max(o.halfH() + 60, a.y0 - o.H() * 0.25); },
@@ -35,9 +35,6 @@ export const ACTIONS = {
       o.pose.x += a.dir * 18 * a.dt;
       o.pose.speed = 20;
       a.pitch = t < 1.8 ? 0.35 : t > 3.4 ? -0.3 : 0;
-      const hole = o.point(0.11, 0.27);
-      if (t > 2.1 && t < 2.7) o.fx.spray(hole.x, hole.y, 5, 230, 0.22);
-      if (once(a, t, 2.1)) o.fx.ripple(hole.x, hole.y + 6, o.size() * 0.4);
     }
   },
 
@@ -53,14 +50,10 @@ export const ACTIONS = {
       a.pitch = 1.38 * k;
       a.swing = 0.5;
       a.bend = Math.sin(t * 2.4) * 0.5;
-      if (t > 0.8 && t < 5.5 && once(a, t, Math.floor(t * 2) / 2)) {
-        const mid = o.point(0, 0);
-        o.fx.ripple(mid.x, mid.y + o.size() * 0.1, o.size() * 0.45);
-      }
     }
   },
 
-  // dive, then leap clear and crash back down on her side
+  // dive, then leap clear and come back down on her side
   breach: {
     dur: 5.2,
     spins: true,
@@ -81,15 +74,9 @@ export const ACTIONS = {
         o.pose.x += a.dir * 120 * a.dt;
         a.pitch = Math.cos(p * Math.PI) * 1.15;
         o.state.spin = smooth((p - 0.3) / 0.6) * 1.5;
-        if (once(a, t, 1.45)) { o.fx.spray(o.pose.x, a.base, 45, 300, 0.9); o.fx.ripple(o.pose.x, a.base, o.size()); }
       } else {                                         // splashdown
         a.pitch = 0;
         o.state.spin = 1.5 * (1 - smooth((t - 4) / 1.1));
-        if (once(a, t, 3.8)) {
-          o.fx.spray(o.pose.x, a.base, 120, 420, 1.2);
-          o.fx.ripple(o.pose.x, a.base, o.size() * 1.5);
-          o.fx.bubbles(o.pose.x, a.base, 24, o.size() * 0.35);
-        }
       }
       o.pose.speed = 55;
     }
@@ -98,7 +85,7 @@ export const ACTIONS = {
   // travelling in low leaps, the fast way orcas cover distance
   porpoise: {
     dur: 6,
-    begin(a, o) { setUp(a, o); a.base = Math.min(lowest(o), Math.max(a.y0, o.H() * 0.45)); a.hop = -1; },
+    begin(a, o) { setUp(a, o); a.base = Math.min(lowest(o), Math.max(a.y0, o.H() * 0.45)); },
     step(a, o, t) {
       const room = a.dir > 0 ? o.W() - o.halfLen() - a.x0 : a.x0 - o.halfLen();
       o.pose.x = a.x0 + a.dir * room * (t / 6);
@@ -108,18 +95,13 @@ export const ACTIONS = {
       a.pitch = Math.cos(p * Math.PI) * 0.65;
       a.swing = 1.4;
       o.pose.speed = 80;
-      if (Math.floor(cycle) !== a.hop) {
-        a.hop = Math.floor(cycle);
-        o.fx.spray(o.pose.x, a.base, 26, 220, 0.8);
-        o.fx.ripple(o.pose.x, a.base, o.size() * 0.6);
-      }
     }
   },
 
-  // lobtailing: head down, flukes up, and smack the water
+  // lobtailing: head down, flukes up, and slap
   tailslap: {
     dur: 5.6,
-    begin(a, o) { setUp(a, o); a.hits = 0; },
+    begin(a, o) { setUp(a, o); },
     step(a, o, t) {
       const k = smooth(t / 1) * (1 - smooth((t - 4.6) / 1));
       const beat = Math.sin((t - 1) * 5.2);
@@ -127,15 +109,6 @@ export const ACTIONS = {
       a.bend = t > 1 && t < 4.6 ? -beat * 3.2 : 0;
       a.swing = 0.3;
       o.pose.speed = 5;
-      if (t > 1 && t < 4.6) {
-        const n = Math.floor(((t - 1) * 5.2 + Math.PI / 2) / (Math.PI * 2));
-        if (n > a.hits) {
-          a.hits = n;
-          const tail = o.point(0, -0.46);
-          o.fx.spray(tail.x, tail.y, 40, 280, 1.0);
-          o.fx.ripple(tail.x, tail.y + 8, o.size() * 0.7);
-        }
-      }
     }
   },
 
@@ -161,17 +134,6 @@ export const ACTIONS = {
         const head = o.point(0.02, 0.5);
         o.fx.sonar(head.x, head.y, a.dir, o.size() * 0.9);
       }
-    }
-  },
-
-  bubblering: {
-    dur: 4.2,
-    begin(a, o) { setUp(a, o); },
-    step(a, o, t) {
-      o.pose.speed = 5;
-      a.pitch = 0.25 * smooth(t) * (1 - smooth((t - 3) / 1));
-      const head = o.point(0.03, 0.52);
-      if (once(a, t, 1.2)) { o.fx.bubbleRing(head.x, head.y - 8, o.size()); o.fx.bubbles(head.x, head.y, 8); }
     }
   },
 
@@ -202,13 +164,12 @@ export const ACTIONS = {
       if (gap < o.size() * 0.14 || Math.hypot(o.pose.x - f.x, o.pose.y - f.y) < o.size() * 0.3 || t > 11) {
         a.eaten = t;
         o.fx.setFish(null);
-        o.fx.bubbles(head.x, head.y, 14);
       }
     },
     end(a, o) { o.fx.setFish(null); }
   },
 
-  // orcas sleep with half the brain at a time, drifting slowly and still breathing
+  // orcas sleep with half the brain at a time, drifting slowly
   nap: {
     dur: 40,
     rest: true,
@@ -220,7 +181,6 @@ export const ACTIONS = {
       a.swing = 0.18;
       a.pitch = -0.05;
       if (t % 2.2 < a.dt) { const head = o.point(0.14, 0.34); o.fx.snore(head.x, head.y); }
-      if (t % 11 > 8 && t % 11 < 8.35) { const hole = o.point(0.11, 0.27); o.fx.spray(hole.x, hole.y, 3, 150, 0.2); }
     }
   }
 };

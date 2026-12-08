@@ -2,13 +2,13 @@
 
 ## 2026-12-09, version 1.5.0 (1.4.0 and its follow-ups)
 
-- Actions menu with orca behaviours (`actions.js`) and water effects (`fx.js`)
+- Actions menu with orca behaviours (`actions.js`)
 - She does the quieter ones on her own while resting
 - Mouth now closes fully; opens with a head tilt when clicked
 - Crosses between monitors without being cut off: a temporary second window draws the part
   that has crossed, then the main window moves over
-- Water redone: glassy drops, iridescent ripples and bubbles, tail ribbons, stardust;
-  splash size follows her speed
+- Water effects tried, then removed (along with the bubble ring action): not liked.
+  Only echolocation arcs, sleep z's and the fish are drawn
 - Only the head tilts now (done in the shader); longer camera lens so she looks alike on both screens
 
 ## 2026-12-09, version 1.3.1 (first real run feedback)

@@ -37,7 +37,7 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Frame rate | `FPS` |
 | Orca behaviours | `src/renderer/actions.js` |
 | What she does on her own | `OWN_ACTIONS` |
-| Spray, bubbles, fish | `src/renderer/fx.js` |
+| Sonar arcs, sleep z's, fish | `src/renderer/fx.js` |
 
 ## What changed in 1.2.0, and why
 

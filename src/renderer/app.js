@@ -191,7 +191,7 @@ function nextTrick() {
 }
 
 // what she does on her own: the quieter behaviours, so she does not distract you
-const OWN_ACTIONS = ['breathe', 'breathe', 'breathe', 'echolocate', 'bubblering', 'spyhop', 'roll', 'circle', 'nap'];
+const OWN_ACTIONS = ['breathe', 'breathe', 'breathe', 'echolocate', 'spyhop', 'roll', 'circle', 'nap'];
 
 function pickTrick() {
   perform(OWN_ACTIONS[Math.floor(Math.random() * OWN_ACTIONS.length)]);
@@ -751,30 +751,11 @@ function frame() {
     }
   }
 
-  if (pivot) feedWater(dt);
   fx.update(dt, W, H);
   skins.update(t, pose.speed);
   renderer.render(scene, camera);
   if (mirroring && pivot) sendMirror();
   requestAnimationFrame(frame);
-}
-
-// splash strength follows how fast she is really moving, and a quick tail draws a ribbon
-let lastTail = null, lastSpot = null, bodySpeed = 0, wasAct = null;
-function feedWater(dt) {
-  const spot = { x: pose.x, y: pose.y };
-  if (lastSpot) bodySpeed = spring(bodySpeed, Math.hypot(spot.x - lastSpot.x, spot.y - lastSpot.y) / dt, dt, 4);
-  lastSpot = spot;
-  fx.setPower(clamp(0.55 + bodySpeed / 220, 0.55, 1.7));
-  const tail = orcaView.point(0, -0.47);
-  // not while crossing monitors: the other screen does not draw the water
-  const lively = !mirroring && state.name !== S.DRAG && state.name !== S.FACE;
-  if (lastTail && lively && act === wasAct) {
-    const v = Math.hypot(tail.x - lastTail.x, tail.y - lastTail.y) / dt;
-    if (v > 95 && v < 1500) fx.ribbonPoint(tail.x, tail.y, v);
-  }
-  lastTail = tail;
-  wasAct = act;
 }
 
 // everything the other window needs to draw the same picture
