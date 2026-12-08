@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-09, version 1.11.0
+
+- Follow my pointer now reacts like a desktop pet: notices, chases, waits, dozes, wakes
+- Her body follows the path she is guided on: long swims arch up and over, and turning back
+  takes her over the top, belly up, until she rolls upright. The timed roll of 1.10.0 is gone
+- Swims with momentum: strong beats, then a glide, and coasts to a stop
+- The long arch is shaped like a breach: body bowed, belly up at the top
+- Her back curves with the turn (`uArch` in the shader)
+- Following now ends after 3 minutes, or 90 seconds of a resting pointer (was 1 minute)
+
 ## 2026-12-09, version 1.10.0
 
 - Follow my pointer: she swims belly up for stretches while moving, and rights herself to stop

@@ -11,6 +11,7 @@ uniform vec3 uJawShape;     // lowest y of the jaw, angle that closes it, how fa
 uniform float uTilt;        // head tilt in radians; the body stays still
 uniform float uNod;         // head up (+) or down (-), head only
 uniform float uTail;        // tail raised (+) or lowered (-), tail only
+uniform float uArch;        // back arched: nose and flukes drop, the middle rises
 uniform float uShape;       // 1 = reshape this model's snout and chin like a real orca's
 
 vec3 deform(vec3 p) {
@@ -77,6 +78,7 @@ vec3 deform(vec3 p) {
   p.y += sin(w) * uAmp * uSwing * amp * uSwim;
   p.y -= amp * 0.15 * (1.0 - cos(w)) * uAmp * uSwing * uSwim;
   p.y += sin(uZMax * k + uPhase) * uAmp * uSwing * uSwim * 0.18 * smoothstep(0.05, 0.45, p.z);
+  p.y += uArch * (0.35 - 4.0 * p.z * p.z);
   p.y += uBend * pow(along, 1.6) * 0.07;
   return p;
 }

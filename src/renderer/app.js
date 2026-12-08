@@ -40,7 +40,7 @@ const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
   uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
   uPhase: { value: 0 }, uSwing: { value: 1 },
-  uTilt: { value: 0 }, uNod: { value: 0 }, uTail: { value: 0 }, uShape: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
+  uTilt: { value: 0 }, uNod: { value: 0 }, uTail: { value: 0 }, uShape: { value: 0 }, uArch: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
 };
 const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
@@ -147,7 +147,7 @@ function enter(name) {
   if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
   if (act && act.def.end) act.def.end(act, orcaView);
   if (state.name === S.NUDGE && name !== S.NUDGE) endNudge();
-  if (state.name === S.FOLLOW && name !== S.FOLLOW) window.pet.follow(false);
+  if (state.name === S.FOLLOW && name !== S.FOLLOW) endFollow();
   act = null;
   state.name = name;
   state.t = 0;
@@ -235,31 +235,162 @@ if (window.pet && window.pet.onFocus) {
 }
 
 // ---------------------------------------------------------------- following the pointer
-const FOLLOW_SECONDS = 60;
-let pointer = null;          // where your pointer is, while she follows it
+// Like a classic desktop pet she notices, chases, waits beside you, dozes off and wakes up.
+// Like a real swimmer her body goes where her nose points: lead her up and back and she
+// loops over, belly up because the path took her there, then rolls upright once she is level.
+const FOLLOW_SECONDS = 180;       // she goes back to her own business after this
+const FOLLOW_IDLE = 90;           // or after your pointer has rested this long
+const RIGHTING = 1.5;             // seconds to roll from belly up to upright
+let pointer = null;               // where your pointer is, while she follows it
+let follow = null;                // what she is feeling about it, see startFollow
 if (window.pet && window.pet.onPointer) window.pet.onPointer((at) => { pointer = at; });
 
+// which way her nose is tipped, seen from the side she is showing (1 right, -1 left)
+const tipOf = (heading, side) => wrapAngle(side > 0 ? -heading : Math.PI + heading);
+
 function startFollow() {
+  if (state.name === S.FOLLOW) return;
   enter(S.FOLLOW);
   pointer = null;
+  // mood: notice, chase, wait or doze. swing, swim, nod, tilt, arch pose the body
+  follow = { mood: 'notice', t: 0, still: 0, seen: null, side: Math.sin(pose.yaw) >= 0 ? 1 : -1,
+    upside: 0, righting: 0, arc: null, woke: false };
   depthAim = 0.35;
   window.pet.follow(true);
 }
 
-// swim toward it but stop short. She never backs away, so you can still reach her.
+// belly up facing one way is the same pose as upright facing the other, rolled half over
+function turnedOver() {
+  follow.side = -follow.side;
+  pose.yaw = follow.side * Math.PI / 2;
+  pose.pitch = wrapAngle(Math.PI - pose.pitch);
+}
+
+function endFollow() {
+  window.pet.follow(false);
+  // leaving while belly up: keep the same pose, then let the usual easing roll her upright
+  if (Math.cos(pose.pitch) < 0) { turnedOver(); state.spin = wrapAngle(state.spin + Math.PI); }
+}
+
+function feel(mood) {
+  if (follow.mood === mood) return;
+  follow.woke = follow.mood === 'doze';
+  follow.mood = mood;
+  follow.t = 0;
+}
+
+// like steer(), but she keeps her speed through a turn, so the path is a smooth curve
+function glideToward(dt, x, y, hurry) {
+  const delta = wrapAngle(Math.atan2(y - pose.y, x - pose.x) - pose.heading);
+  // asked to turn right round, she goes over the top
+  const turn = Math.abs(delta) > 2.4 ? (Math.cos(pose.heading) >= 0 ? -1 : 1) : clamp(delta * 2, -1, 1);
+  pose.heading = wrapAngle(pose.heading + turn * 1.25 * dt);
+  pose.speed = spring(pose.speed, CRUISE * clamp(hurry, 1, 1.8), dt, 1.6);
+  pose.x += Math.cos(pose.heading) * pose.speed * dt;
+  pose.y += Math.sin(pose.heading) * pose.speed * dt;
+  pose.roll = spring(pose.roll, 0, dt, 2);
+}
+
 function followPointer(dt) {
-  const away = pointer ? Math.hypot(pointer.x - pose.x, pointer.y - pose.y) : 0;
+  const f = follow;
+  f.t += dt;
+  f.swing = f.swim = f.nod = f.tilt = f.arch = undefined;
+  if (state.t > FOLLOW_SECONDS || f.still > FOLLOW_IDLE) return goExplore();
+  if (!pointer) return;
+
+  const moved = f.seen ? Math.hypot(pointer.x - f.seen.x, pointer.y - f.seen.y) : 0;
+  if (moved > 6 || !f.seen) { f.seen = { x: pointer.x, y: pointer.y }; f.still = 0; } else f.still += dt;
+
+  const dx = pointer.x - pose.x, dy = pointer.y - pose.y;
+  const away = Math.hypot(dx, dy);
   const keep = HALF_LEN * depthScale(pose.depth) + 70;
-  if (away > keep) {
-    steer(dt, pointer.x, pointer.y, clamp((away - keep) / 120, 0.4, 3), 2);
+  const far = away > keep + (f.mood === 'chase' ? 0 : 60);   // small wiggles do not set her off
+  const lookUp = clamp(-dy / 320, -0.28, 0.28);
+  let jaw = 0;
+
+  if (f.mood === 'doze' && moved > 6) feel('notice');
+  else if (f.mood === 'wait' && far) feel('notice');
+  else if (f.mood === 'wait' && f.still > 14) feel('doze');
+  else if (f.mood === 'notice' && f.t > (f.woke ? 1.3 : 0.55)) feel(far ? 'chase' : 'wait');
+  else if (f.mood === 'chase' && away <= keep && f.still > 0.4) feel('wait');
+
+  let tip = 0;                                  // where her nose should be tipped
+  let over = 0;                                 // how far onto her back: 0 upright, π belly up
+  let leap = 0;                                 // how far along a long arch, 0 to 1
+  if (f.mood === 'chase') {
+    // a long way to go: she takes it in an arch, up and over, like a porpoising orca
+    const room = Math.min(pose.y, pointer.y) - HALF_HGT - 60;
+    if (!f.arc && f.t <= dt && away > keep + 260 && Math.abs(dx) > Math.abs(dy) && room > 60) {
+      f.arc = { x: pose.x, y: pose.y, high: Math.min(300, away * 0.4, room) };
+    }
+    let tx = pointer.x, ty = pointer.y;
+    if (f.arc) {
+      // how far along the line from where she started to the pointer: 0 to 1
+      const lx = pointer.x - f.arc.x, ly = pointer.y - f.arc.y;
+      leap = clamp(((pose.x - f.arc.x) * lx + (pose.y - f.arc.y) * ly) / Math.max(1, lx * lx + ly * ly), 0, 1);
+      const next = leap + 0.16;
+      if (next < 1 && away > keep + 40) {       // steer for a spot a little way up the curve
+        tx = f.arc.x + lx * next;
+        ty = f.arc.y + ly * next - f.arc.high * Math.sin(Math.PI * next);
+      } else f.arc = null;
+    }
+    glideToward(dt, tx, ty, (away - keep * 0.5) / 150);
+    // like a breaching orca: she turns onto her back as she rises, and back as she comes down
+    if (f.arc) {
+      const ease = (v) => { const k = clamp(v, 0, 1); return k * k * (3 - 2 * k); };
+      over = Math.PI * ease((leap - 0.1) / 0.32) * (1 - ease((leap - 0.56) / 0.28));
+    }
+    // burst and glide: a few strong beats, then she slides along without them
+    const gliding = !f.arc && f.t % 3.2 > 2.2;
+    f.swing = gliding ? 0.5 : 1.2;
+    f.swim = gliding ? 0.25 : f.arc ? 1 - 0.75 * over / Math.PI : 1;   // quiet at the top, so the bow shows
+    tip = tipOf(pose.heading, f.side);
   } else {
-    pose.speed = spring(pose.speed, 0, dt, 3);
+    pose.speed = spring(pose.speed, 0, dt, 1.4);       // coasts, does not stop dead
+    pose.x += Math.cos(pose.heading) * pose.speed * dt;
+    pose.y += Math.sin(pose.heading) * pose.speed * dt + Math.sin(state.t * 1.1) * 4 * dt;
     pose.roll = spring(pose.roll, 0, dt, 2);
+    f.arc = null;
+    const upright = Math.cos(pose.pitch) > 0 && !f.righting;
+    if (upright && Math.abs(dx) > 40 && f.mood !== 'doze') {      // turns to face you
+      f.side = Math.sign(dx);
+      pose.heading = dx > 0 ? 0 : Math.PI;
+    }
+    tip = upright ? 0 : tipOf(pose.heading, f.side);
   }
-  // while she is on the move she turns belly up for a stretch, then rights herself
-  const bellyUp = away > keep && (state.t + 6) % 10 < 5;
-  state.spin = spring(state.spin, bellyUp ? Math.PI : 0, dt, 2.4);
-  if (state.t > FOLLOW_SECONDS) goExplore();
+
+  // her body swings round to where she is going, and curves the way she is turning
+  const swung = wrapAngle(tip - pose.pitch) * (1 - Math.exp(-6 * dt));
+  pose.pitch = wrapAngle(pose.pitch + swung);
+  // in a long arch her whole body bows like a bridge, whichever way up she is
+  f.arch = f.arc ? 0.2 * Math.sin(Math.PI * clamp(leap, 0.08, 0.92)) * Math.cos(state.spin)
+    : clamp(-0.09 * swung / dt, -0.1, 0.11);
+
+  // belly up and level again (or stopping): she rolls upright, as an orca would
+  const upsideDown = Math.cos(pose.pitch) < -0.2;
+  f.upside = upsideDown && (f.mood !== 'chase' || Math.abs(Math.cos(pose.heading)) > 0.85) ? f.upside + dt : 0;
+  if (!f.righting && f.upside > (f.mood === 'chase' ? 2.2 : 0.4)) f.righting = dt;
+  if (f.righting) {
+    f.righting += dt;
+    const k = clamp(f.righting / RIGHTING, 0, 1);
+    state.spin = Math.PI * k * k * (3 - 2 * k);
+    if (k === 1) { turnedOver(); state.spin = 0; f.righting = 0; f.upside = 0; }
+  } else state.spin = spring(state.spin, over, dt, over ? 9 : 3);
+
+  if (f.mood === 'notice') {
+    f.nod = lookUp;
+    f.tilt = 0.45 * Math.sign(dx || 1);                // "oh?"
+    if (f.woke) jaw = f.t < 1 ? 0.25 : 0;              // a yawn first
+  } else if (f.mood === 'wait') {
+    f.nod = lookUp;
+    f.tilt = Math.sin(state.t * 0.9) * 0.3;
+  } else if (f.mood === 'doze') {
+    f.swing = 0.2;
+    f.swim = 0.4;
+    f.nod = -0.12;
+    if (f.t % 2.2 < dt) { const head = orcaView.point(0.14, 0.34); fx.snore(head.x, head.y); }
+  }
+  pose.jaw = spring(pose.jaw, jaw, dt, 5);
 }
 
 function pickTrick() {
@@ -462,8 +593,9 @@ function clampToScreen() {
   const mx = HALF_LEN, my = HALF_HGT;
   if (pose.x < mx) { pose.x = mx; pose.heading = 0; pose.speed *= 0.5; }
   if (pose.x > W - mx) { pose.x = W - mx; pose.heading = Math.PI; pose.speed *= 0.5; }
-  if (pose.y < my + 30) { pose.y = my + 30; pose.speed *= 0.7; }
-  if (pose.y > H - my) { pose.y = H - my; pose.speed *= 0.7; }
+  const drag = state.name === S.FOLLOW ? 1 : 0.7;     // following, she slides along the edge
+  if (pose.y < my + 30) { pose.y = my + 30; pose.speed *= drag; }
+  if (pose.y > H - my) { pose.y = H - my; pose.speed *= drag; }
 }
 
 function updateState(dt) {
@@ -609,7 +741,7 @@ function updateState(dt) {
       break;
   }
 
-  if (state.name !== S.FACE && state.name !== S.ACT) pose.jaw = spring(pose.jaw, 0, dt, 3);
+  if (state.name !== S.FACE && state.name !== S.ACT && state.name !== S.FOLLOW) pose.jaw = spring(pose.jaw, 0, dt, 3);
   if (state.name !== S.CROSS && state.name !== S.ARRIVE) clampToScreen();
 }
 
@@ -673,13 +805,15 @@ function frame() {
     state.spin = Math.abs(wrapAngle(state.spin)) < 0.02 ? 0 : spring(wrapAngle(state.spin), 0, dt, 3);
   }
   uniforms.uPhase.value = swimPhase;
+  // an action, or her reaction to your pointer, may pose the body
+  const lead = act || (state.name === S.FOLLOW ? follow : null);
   // a real orca keeps much the same tail stroke at any cruising speed and beats faster instead
-  uniforms.uSwing.value = act && act.swing !== undefined ? Math.min(act.swing * 0.75, 1.15)
+  uniforms.uSwing.value = lead && lead.swing !== undefined ? Math.min(lead.swing * 0.75, 1.15)
     : 0.4 + 0.5 * Math.min(1, speedRatio * 2.5) + 0.2 * speedRatio;
-  const wave = act && act.swim !== undefined ? act.swim : state.name === S.FACE ? 0.45 : state.name === S.NUDGE ? 0.35 : 1;
+  const wave = lead && lead.swim !== undefined ? lead.swim : state.name === S.FACE ? 0.45 : state.name === S.NUDGE ? 0.35 : 1;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
   uniforms.uTail.value = spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);
-  uniforms.uNod.value = spring(uniforms.uNod.value, (act && act.nod) || 0, dt, 8);
+  uniforms.uNod.value = spring(uniforms.uNod.value, (lead && lead.nod) || 0, dt, lead === act ? 8 : 4);
   // a somersault cut short finishes turning back upright
   if (state.flip && !(act && act.flip !== undefined)) {
     state.flip = Math.abs(wrapAngle(state.flip)) < 0.02 ? 0 : spring(wrapAngle(state.flip), 0, dt, 4);
@@ -690,7 +824,8 @@ function frame() {
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
   // reminding you: the same head tilt, but slow
   const slow = state.name === S.NUDGE ? Math.sin(state.t * 0.8) * 0.5 : sway * 0.55;
-  uniforms.uTilt.value = spring(uniforms.uTilt.value, act && act.tilt !== undefined ? act.tilt : slow, dt, act ? 10 : 5);
+  uniforms.uArch.value = spring(uniforms.uArch.value, (lead && lead.arch) || 0, dt, 4);
+  uniforms.uTilt.value = spring(uniforms.uTilt.value, lead && lead.tilt !== undefined ? lead.tilt : slow, dt, act ? 10 : 5);
   uniforms.uBend.value = pose.bend;
 
   if (pivot) {
@@ -699,7 +834,7 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = act && act.yaw !== undefined ? act.yaw : state.name === S.NUDGE ? 0 : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
+    const targetYaw = state.name === S.FOLLOW ? follow.side * Math.PI / 2 : act && act.yaw !== undefined ? act.yaw : state.name === S.NUDGE ? 0 : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
     const yawRate = state.name === S.FACE || state.name === S.NUDGE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
@@ -708,7 +843,8 @@ function frame() {
     // nose up when climbing, down when diving; then yaw; then roll around her own length
     const climb = -Math.sin(pose.heading) * Math.min(1, pose.speed / CRUISE);
     const posed = act && act.pitch !== undefined;
-    pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
+    // while following, followPointer tips her itself, right round if need be
+    if (state.name !== S.FOLLOW) pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
     root.quaternion.setFromAxisAngle(AXIS_Z, (pose.pitch + (state.flip || 0)) * Math.sin(yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
@@ -780,7 +916,7 @@ function frame() {
 }
 
 // everything the other window needs to draw the same picture
-const MIRRORED = ['uTime', 'uSwim', 'uBend', 'uPhase', 'uSwing', 'uJawOpen', 'uTilt', 'uNod', 'uTail'];
+const MIRRORED = ['uTime', 'uSwim', 'uBend', 'uPhase', 'uSwing', 'uJawOpen', 'uTilt', 'uNod', 'uTail', 'uArch'];
 function sendMirror() {
   window.pet.mirror({
     moved, W, H,
@@ -1046,6 +1182,7 @@ window.__orca = {
   showCard: (on) => bubble.classList.toggle('show', on !== false),
   isHeld: () => held,
   spin: () => state.spin || 0,        // how far she is rolled over
+  mood: () => (state.name === S.FOLLOW ? follow.mood : null),
   setHeading: (v) => { pose.heading = v; },
   setRoll: (v) => { pose.roll = v; },
   setDepth: (d) => { depthAim = d; pose.depth = d; },

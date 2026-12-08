@@ -63,9 +63,19 @@ On by default (menu → **Moods**).
 
 ## Follow my pointer
 
-Menu → Actions → Swim → **Follow my pointer**. She swims after it, turning belly up for
-stretches on the way, and stops a little short, the right way up.
-**Click her** to stop, or she stops by herself after a minute. She stays on the screen she is on.
+Menu → Actions → Swim → **Follow my pointer**. She reacts like a desktop pet:
+
+| You | She |
+|---|---|
+| Move the pointer | Tilts her head ("oh?"), then swims after it in smooth curves; a long way off, she arches up and over like a breaching orca, on her back at the top |
+| Move it in a circle | Swims the circle with you, belly up along the top |
+| Lead her up and back | Loops over with her body following the path, so she is belly up at the top, then rolls upright once level |
+| Stop | Coasts to a halt a little short, turns to face it and watches |
+| Stay still for 14 seconds | Dozes off |
+| Move again | Yawns, then follows |
+
+**Click her** to stop. She also stops after 3 minutes, or when the pointer has rested for 90 seconds.
+She stays on the screen she is on.
 
 ## Focus timer
 
