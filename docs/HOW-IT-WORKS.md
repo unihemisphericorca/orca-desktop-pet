@@ -34,7 +34,7 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Skin colours | `src/renderer/shaders.js` |
 | Number of particles, trail length | `PARTICLES`, `TRAIL` in `skins.js` |
 | Jaw hinge and angle | `MODELS` in `skins.js` |
-| Frame rate | `const fps =` |
+| Frame rate | `FPS` |
 
 ## What changed in 1.2.0, and why
 
@@ -45,7 +45,7 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Pixel position converted with a raycast | The old fixed numbers drew her away from where the logic thought she was |
 | Pointer held during a drag | A fast drag could leave her stuck |
 | Pearl toggle, shadow, card buttons | Each had a small code error |
-| 30 fps at rest, none while hidden | Less battery and fan use (not yet measured) |
+| 30 fps at rest, none while hidden | Less battery and fan use (see DEVLOG for measurements) |
 | `src/main` and `src/renderer` folders | Each half in its own place |
 
 ## How the new models got in (1.3.0)

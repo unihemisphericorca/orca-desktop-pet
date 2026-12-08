@@ -12,3 +12,4 @@ spotify-token.json
 src/renderer/bundle.js
 # local screenshots: never commit (they can show your desktop)
 shot-*.png
+settings.json

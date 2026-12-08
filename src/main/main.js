@@ -41,21 +41,34 @@ const SKIN_MENU = [
   ['skeleton', 'Skeleton'],
   ['hologram', 'Hologram'],
   ['particles', 'Particle hologram'],
-  ['wireframe', 'Wireframe hologram']
+  ['wireframe', 'Wireframe hologram'],
+  ['ascii', 'ASCII code']
 ];
 let skin = 'realistic';      // saved in settings.json so it survives a restart
+const PERF_MENU = [['eco', 'Eco (lowest use)'], ['balanced', 'Balanced'], ['smooth', 'Smooth']];
+let perf = 'balanced';
+let trayMenu = null;         // also opened by right-clicking the orca
 const settingsFile = () => path.join(dataDir(), 'settings.json');
 function loadSettings() {
   try {
-    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).skin;
-    if (SKIN_MENU.some(([id]) => id === saved)) skin = saved;
+    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    if (SKIN_MENU.some(([id]) => id === saved.skin)) skin = saved.skin;
+    if (PERF_MENU.some(([id]) => id === saved.perf)) perf = saved.perf;
   } catch (e) { /* first run */ }
+}
+function saveSettings() {
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf }, null, 2)); }
+  catch (e) { log('could not save settings', String(e)); }
 }
 function chooseSkin(id) {
   skin = id;
   if (win && !win.isDestroyed()) win.webContents.send('skin', id);
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin }, null, 2)); }
-  catch (e) { log('could not save settings', String(e)); }
+  saveSettings();
+}
+function choosePerf(id) {
+  perf = id;
+  if (win && !win.isDestroyed()) win.webContents.send('perf', id);
+  saveSettings();
 }
 let dragging = false;        // while true the window must keep receiving the mouse
 let clickThrough = true;
@@ -97,7 +110,10 @@ function createWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
 
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  win.webContents.on('did-finish-load', () => win.webContents.send('skin', skin));
+  win.webContents.on('did-finish-load', () => {
+    win.webContents.send('skin', skin);
+    win.webContents.send('perf', perf);
+  });
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
   win.webContents.on('render-process-gone', (_e, d) => log('RENDER GONE', JSON.stringify(d)));
@@ -231,6 +247,8 @@ function startHitTesting() {
 // click-through mid-drag and never see the mouse button come up.
 ipcMain.on('dragging', (_evt, on) => { dragging = !!on; });
 
+ipcMain.on('show-menu', () => { if (trayMenu && win && !win.isDestroyed()) trayMenu.popup({ window: win }); });
+
 ipcMain.on('release-focus', () => { if (win && !win.isDestroyed()) win.blur(); });
 
 ipcMain.handle('spotify-connect', async () => {
@@ -268,14 +286,15 @@ app.whenReady().then(() => {
   spotify.startPolling();
 
   // Tray icon so the pet can always be quit or paused, even while click-through is on.
-  let icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
-  if (isMac && !icon.isEmpty()) icon = icon.resize({ width: 18, height: 18 });
+  // macOS "template" icons are recoloured by the system, so they show on light and dark bars
+  const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', isMac ? 'trayTemplate.png' : 'tray.png'));
   if (!icon.isEmpty()) {
     tray = new Tray(icon);
     tray.setToolTip('Orca');
+    log('menu bar icon created');
     buildTrayMenu();
     function buildTrayMenu() {
-      tray.setContextMenu(Menu.buildFromTemplate([
+      trayMenu = Menu.buildFromTemplate([
       {
         label: 'Skin',
         submenu: SKIN_MENU.map(([id, label]) => ({
@@ -291,6 +310,12 @@ app.whenReady().then(() => {
           win.webContents.send('paused', item.checked);   // stop rendering while hidden
           if (item.checked) win.hide(); else win.showInactive();
         }
+      },
+      {
+        label: 'Performance',
+        submenu: PERF_MENU.map(([id, label]) => ({
+          label, type: 'radio', checked: id === perf, click: () => choosePerf(id)
+        }))
       },
       { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
       { type: 'separator' },
@@ -334,7 +359,8 @@ app.whenReady().then(() => {
       },
       { type: 'separator' },
       { label: 'Quit Orca', click: () => app.quit() }
-      ]));
+      ]);
+      tray.setContextMenu(trayMenu);
     }
     rebuildTrayMenu = buildTrayMenu;
   }

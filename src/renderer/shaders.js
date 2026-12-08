@@ -55,8 +55,37 @@ void main() {
   vec3 cyan = vec3(0.20, 0.85, 1.0);
   vec3 violet = vec3(0.62, 0.45, 1.0);
   vec3 tint = mix(cyan, violet, 0.5 + 0.5 * sin(uTime * 0.4 + vUv.x * 6.0));
-  vec3 colour = mix(vec3(0.02, 0.09, 0.18), vec3(0.75, 0.97, 1.0), sqrt(lum)) * scan + tint * rim;
-  gl_FragColor = vec4(colour, clamp(0.55 + lum * 0.35 + rim, 0.0, 0.95));
+  vec3 colour = mix(vec3(0.0, 0.22, 0.55), vec3(0.65, 1.0, 1.0), sqrt(lum)) * scan + tint * rim;
+  gl_FragColor = vec4(colour, clamp(0.62 + lum * 0.3 + rim, 0.0, 0.95));
+}
+`;
+
+// ASCII art: the screen is cut into character cells, each holding a glyph picked by
+// how bright the orca is there. Uses HOLO_VERT.
+export const ASCII_FRAG = `
+uniform sampler2D uMap; uniform sampler2D uGlyphs; uniform float uCount;
+uniform vec2 uCell; uniform float uTime;
+varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
+void main() {
+  vec2 cell = floor(gl_FragCoord.xy / uCell);
+  vec2 local = fract(gl_FragCoord.xy / uCell);
+  // slightly blurred sample, so the cyan seams and specks do not break up the characters
+  float lum = sqrt(dot(texture2D(uMap, vUv, 1.5).rgb, vec3(0.299, 0.587, 0.114)));
+  float light = max(dot(normalize(vNormalView), vec3(-0.3, 0.8, 0.52)), 0.0);
+  float level = clamp(lum * 0.95 + light * 0.3 - 0.1, 0.0, 0.999);
+  // now and then a cell flickers to another character, like running code
+  float noise = fract(sin(dot(cell + floor(uTime * 5.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float mixUp = fract(sin(dot(cell, vec2(41.3, 17.9))) * 24634.6345) - 0.5;
+  float glyph = clamp(floor((level + mixUp * 0.22) * uCount), 0.0, uCount - 1.0);
+  if (noise > 0.96) glyph = floor(fract(noise * 91.7) * uCount);
+  float ink = texture2D(uGlyphs, vec2((glyph + local.x) / uCount, local.y)).r;
+  vec3 text = mix(vec3(0.10, 0.85, 0.45), vec3(0.90, 1.0, 0.95), smoothstep(0.45, 0.85, level));
+  // dark behind the black skin, paler behind the white patches, so the markings read
+  float white = smoothstep(0.50, 0.70, lum);
+  vec3 backing = mix(vec3(0.0, 0.05, 0.04), vec3(0.62, 0.86, 0.76), white);
+  text = mix(text, vec3(0.0, 0.22, 0.14), white);
+  ink = clamp(ink * 1.7, 0.0, 1.0);
+  gl_FragColor = vec4(mix(backing, text, ink), mix(0.9, 1.0, ink));
 }
 `;
 
@@ -75,7 +104,7 @@ varying float vAlong;
 void main() {
   float pulse = pow(0.5 + 0.5 * sin(vAlong * 14.0 + uTime * 1.6), 6.0);
   vec3 colour = mix(vec3(0.05, 0.75, 0.95), vec3(0.70, 1.0, 1.0), pulse);
-  gl_FragColor = vec4(colour, 0.55 + 0.4 * pulse);
+  gl_FragColor = vec4(colour, 0.7 + 0.3 * pulse);
 }
 `;
 

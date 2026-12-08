@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-12-09, version 1.3.1 (first real run feedback)
+
+- First run on the Intel MacBook Pro: she appears; the menu bar icon was not found
+- Measured on 1.3.0: about 22-67% of one CPU core and 850 MB memory (snapshots)
+- Textures 8192px to 2048px; Eco / Balanced / Smooth setting; lower default resolution
+- Right-click menu; Mac template icon; music card only when a song is playing
+- Depth: swims far and near, noses up and down when climbing; skin colours tuned
+- New ASCII code skin
+- Particle dots were drawn twice as big after the resolution change; fixed
+- Measured 1.3.1 (Balanced, realistic skin, 36 s): about 20% of one core, 340 MB.
+  The 1.3.0 copy running alongside: 28%, 867 MB. GPU load not measured separately.
+
 ## 2026-12-09, version 1.3.0
 
 **Done**

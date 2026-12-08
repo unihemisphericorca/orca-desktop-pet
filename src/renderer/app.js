@@ -14,11 +14,11 @@ let H = window.innerHeight;
 const MARGIN = 120;            // keeps flukes and fins off the edges
 
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // retina full-screen is costly
+renderer.setPixelRatio(1);              // full-screen retina rendering costs far more than it shows
 renderer.setSize(W, H, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 0.9;
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -28,10 +28,10 @@ const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerH
 camera.position.set(1.6, 2.6, 8.4);
 camera.lookAt(0, 0.1, 0);
 
-const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(2.4, 5.2, 3.2); scene.add(key);
-const fill = new THREE.DirectionalLight(0x9dc6e8, 1.6); fill.position.set(-3.6, 1.0, 2.2); scene.add(fill);
+const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(2.4, 5.2, 3.2); scene.add(key);
+const fill = new THREE.DirectionalLight(0x9dc6e8, 0.7); fill.position.set(-3.6, 1.0, 2.2); scene.add(fill);
 const rim = new THREE.DirectionalLight(0xbfe6ff, 1.5); rim.position.set(-1.4, 2.0, -5.0); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xdcefff, 0x14232c, 1.2));
+scene.add(new THREE.HemisphereLight(0xdcefff, 0x14232c, 0.5));
 
 const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
@@ -97,7 +97,8 @@ const pose = {
   x: W * 0.72, y: H * 0.66,
   heading: Math.PI,
   speed: 0,
-  roll: 0, pitch: 0, jaw: 0, bend: 0, yaw: Math.PI
+  roll: 0, pitch: 0, jaw: 0, bend: 0, yaw: Math.PI,
+  depth: 0.3               // 0 = close to you, 1 = far away
 };
 const aim = { x: pose.x, y: pose.y };
 
@@ -128,6 +129,10 @@ const S = {
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
 function enter(name) { state.name = name; state.t = 0; }
+
+// how deep into the screen she is heading
+let depthAim = 0.3;
+const depthScale = (d) => 1.2 - 0.7 * d;          // 1.2x up close, half size far away
 
 function startRoll() {
   enter(S.ROLL);
@@ -182,6 +187,7 @@ function nearestCorner() {
 
 function goRest() {
   state.home = null;
+  depthAim = rand(0.2, 0.75);
   const c = nearestCorner();
   aim.x = c.x; aim.y = c.y;
   enter(S.REST);
@@ -190,6 +196,7 @@ function goRest() {
 
 function goExplore() {
   state.home = null;
+  depthAim = Math.random();        // sometimes off into the distance, sometimes up close
   // exploration stays near the edges, never straight through the middle
   const edge = Math.floor(rand(0, 4));
   const t = rand(0.15, 0.85);
@@ -215,9 +222,13 @@ function goCircle() {
   state.until = now() + rand(10, 15);
 }
 
+let hasTrack = false;
+function showBubble() { bubble.classList.toggle('show', hasTrack); }
+
 function faceViewer() {
   enter(S.FACE);
-  bubble.classList.add('show');
+  depthAim = 0.1;                 // comes closer to look at you
+  showBubble();
   aim.x = W * 0.5; aim.y = H * 0.5;
 }
 
@@ -228,7 +239,6 @@ function hold() {
   faceViewer();
   state.anchor = { x: pose.x, y: pose.y };
   aim.x = pose.x; aim.y = pose.y;
-  bubble.classList.add('show');
 }
 
 function release() {
@@ -447,22 +457,39 @@ function placeAt(px, py, out) {
   placeRay.ray.intersectPlane(swimPlane, out);
 }
 
+// frames per second as [active, resting]
+const FPS = { eco: [20, 12], balanced: [30, 20], smooth: [60, 30] };
+let perf = 'balanced';
+if (window.pet && window.pet.onPerf) {
+  window.pet.onPerf((name) => {
+    if (!FPS[name]) return;
+    perf = name;
+    renderer.setPixelRatio(name === 'smooth' ? Math.min(window.devicePixelRatio, 1.5) : 1);
+    renderer.setSize(W, H, false);
+  });
+}
+
+const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
+const qTurn = new THREE.Quaternion();
 let paused = false;
 if (window.pet && window.pet.onPaused) window.pet.onPaused((on) => { paused = on; });
 
 function frame() {
   const t = now();
-  // 30 fps while resting, 60 while active, nothing while hidden: saves battery and fan
-  const fps = state.name === S.REST ? 30 : 60;
+  // fewer frames while resting, none while hidden: saves battery and fan
+  const [active, resting] = FPS[perf];
+  const fps = state.name === S.REST ? resting : active;
   if (paused || t - last < 1 / fps - 0.004) {
     if (paused) last = t;
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.05, t - last);
+  const dt = Math.min(0.1, t - last);       // allows the low frame rates to keep real speed
   last = t;
 
   if (!frozen && state.name !== S.DRAG) updateState(dt);
+  const depthGap = (frozen || state.name === S.DRAG) ? 0 : depthAim - pose.depth;
+  pose.depth += depthGap * (1 - Math.exp(-0.3 * dt));      // slow, so it reads as swimming
 
   uniforms.uTime.value = t;
   // tail beat rate follows her speed: ~0.22 Hz resting, ~0.55 Hz cruising
@@ -477,16 +504,22 @@ function frame() {
   if (pivot) {
     // heading -> visual yaw: nose right at -π/2, nose left at +π/2, head-on at 0
     // in FACE she turns her whole body toward the camera; otherwise yaw follows travel
-    const sideYaw = Math.cos(pose.heading) >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    // swimming away turns her tail toward you, coming back turns her nose toward you
+    const away = clamp(depthGap * 1.8, -0.6, 0.6);
+    const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
     const targetYaw = state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
     const yawRate = state.name === S.FACE ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
     placeAt(pose.x, pose.y, root.position);
-    root.rotation.y = yaw;
-    root.rotation.z = -pose.roll * 0.5;
-    root.rotation.x = clamp(Math.sin(pose.heading) * 0.12, -0.2, 0.2) + (state.spin || 0);
+    // nose up when climbing, down when diving; then yaw; then roll around her own length
+    const climb = -Math.sin(pose.heading) * Math.min(1, pose.speed / CRUISE);
+    pose.pitch = spring(pose.pitch, climb * 0.5, dt, 2);
+    root.quaternion.setFromAxisAngle(AXIS_Z, pose.pitch * Math.sin(yaw))
+      .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
+      .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
+    root.scale.setScalar(depthScale(pose.depth));
   }
 
   // bubble follows the head, projected from 3D so it tracks her through turns
@@ -607,6 +640,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;              // right button is for the menu
   const nearMiss = Math.hypot(e.clientX - window.__centreX, e.clientY - window.__centreY) < 22;
   const onBody = hitTest(e.clientX, e.clientY);
   if (!onBody && !nearMiss) return;
@@ -617,7 +651,9 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
+  if (!hitTest(e.clientX, e.clientY)) return;
   if (held) release();
+  if (window.pet && window.pet.showMenu) window.pet.showMenu();
 });
 
 canvas.addEventListener('dblclick', (e) => {
@@ -627,6 +663,7 @@ canvas.addEventListener('dblclick', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (e.button !== 0) return;
   if (window.pet && window.pet.releaseFocus) setTimeout(() => window.pet.releaseFocus(), 60);
   if (!press) return;
   const wasDrag = press.moved;
@@ -702,6 +739,9 @@ function fmt(s) {
 // Real data only: nothing here invents a track. Until Spotify is connected it says so.
 window.__spotify = {
   update(t) {
+    hasTrack = !!t;
+    if (held) showBubble();
+    else if (!hasTrack) bubble.classList.remove('show');
     if (!t) {
       sp.status.textContent = 'Waiting for music';
       sp.title.textContent = 'Nothing playing';
@@ -802,6 +842,7 @@ window.__orca = {
   isHeld: () => held,
   setHeading: (v) => { pose.heading = v; },
   setRoll: (v) => { pose.roll = v; },
+  setDepth: (d) => { depthAim = d; pose.depth = d; },
   teleport: (x, y) => { pose.x = x; pose.y = y; aim.x = x; aim.y = y; }
 };
 state.nextTrick = now() + 25;

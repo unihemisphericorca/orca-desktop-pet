@@ -20,7 +20,8 @@ export const SKINS = {
   skeleton: { model: 'skeleton', build: solid },
   hologram: { model: 'realistic', build: hologram },
   particles: { model: 'realistic', build: particles },
-  wireframe: { model: 'realistic', build: wireframe }
+  wireframe: { model: 'realistic', build: wireframe },
+  ascii: { model: 'realistic', build: ascii }
 };
 
 const PARTICLES = 7000;
@@ -49,7 +50,7 @@ function shader(uniforms, vertexShader, fragmentShader, extra = {}) {
 
 // ---------------------------------------------------------------- lit, textured body
 function solid({ geometry, map }, uniforms) {
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.5, metalness: 0, envMapIntensity: 0.25 });
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0, envMapIntensity: 0.12 });
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
@@ -69,6 +70,38 @@ function solid({ geometry, map }, uniforms) {
 function hologram({ geometry, map }, uniforms) {
   const material = shader({ ...uniforms, uMap: { value: map } }, G.HOLO_VERT, G.HOLO_FRAG);
   return { object: new THREE.Mesh(geometry, material), owned: [material] };
+}
+
+// ---------------------------------------------------------------- ASCII art
+const RAMP = '.:-=+*01#@';          // faintest to densest
+
+function glyphAtlas() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 16 * RAMP.length;
+  canvas.height = 24;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 25px Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  [...RAMP].forEach((ch, i) => ctx.fillText(ch, 16 * i + 8, 12));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  return texture;
+}
+
+function ascii({ geometry, map }, uniforms) {
+  const glyphs = glyphAtlas();
+  const cell = new THREE.Vector2();
+  const material = shader({ ...uniforms, uMap: { value: map }, uGlyphs: { value: glyphs },
+    uCount: { value: RAMP.length }, uCell: { value: cell } }, G.HOLO_VERT, G.ASCII_FRAG);
+  const object = new THREE.Mesh(geometry, material);
+  // characters stay the same size on screen whatever the performance setting
+  object.onBeforeRender = (renderer) => cell.set(8, 12).multiplyScalar(renderer.getPixelRatio());
+  return { object, owned: [material, glyphs] };
 }
 
 // ---------------------------------------------------------------- wireframe
@@ -104,7 +137,7 @@ function simplify(geometry, grid) {
 }
 
 function wireframe({ geometry }, uniforms) {
-  const low = simplify(geometry, 46);
+  const low = simplify(geometry, 26);
   const edges = new THREE.WireframeGeometry(low);
   const lineMat = shader({ ...uniforms }, G.LINE_VERT, G.LINE_FRAG);
   const bodyMat = shader({ ...uniforms }, G.LINE_VERT,
@@ -163,10 +196,11 @@ function particles({ geometry, map }, uniforms, scene) {
   cloud.setAttribute('position', new THREE.BufferAttribute(points, 3));
   cloud.setAttribute('tone', new THREE.BufferAttribute(tones, 3));
   cloud.setAttribute('seed', new THREE.BufferAttribute(seeds, 1));
-  const dotMat = shader({ ...uniforms, uSize: { value: 2.6 * window.devicePixelRatio } },
+  const dotMat = shader({ ...uniforms, uSize: { value: 3.4 } },
     G.DOT_VERT, G.DOT_FRAG, { depthWrite: false });
   const object = new THREE.Points(cloud, dotMat);
   object.frustumCulled = false;
+  object.onBeforeRender = (renderer) => { dotMat.uniforms.uSize.value = 3.4 * renderer.getPixelRatio(); };
 
   // the trail is a fixed pool of points that get recycled, so it never grows in memory
   const trailGeo = new THREE.BufferGeometry();
@@ -174,10 +208,11 @@ function particles({ geometry, map }, uniforms, scene) {
   const born = new THREE.BufferAttribute(new Float32Array(TRAIL).fill(-100), 1);
   trailGeo.setAttribute('position', trailPos);
   trailGeo.setAttribute('born', born);
-  const trailMat = shader({ uTime: uniforms.uTime, uSize: { value: 4.5 * window.devicePixelRatio } },
+  const trailMat = shader({ uTime: uniforms.uTime, uSize: { value: 4.5 } },
     G.TRAIL_VERT, G.TRAIL_FRAG, { depthWrite: false });
   const trail = new THREE.Points(trailGeo, trailMat);
   trail.frustumCulled = false;
+  trail.onBeforeRender = (renderer) => { trailMat.uniforms.uSize.value = 4.5 * renderer.getPixelRatio(); };
   scene.add(trail);
 
   let next = 0, last = 0;

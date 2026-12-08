@@ -8,8 +8,11 @@ ordinary GLB that GLTFLoader reads with no extra decoder. A larger `grid` keeps 
 """
 import json
 import math
+import os
 import struct
+import subprocess
 import sys
+import tempfile
 from array import array
 
 
@@ -211,6 +214,22 @@ def load(path):
     return doc, pos, uv, index, images
 
 
+def cap_texture(data, size=2048):
+    """Hi3D ships 8192px textures (~350 MB of graphics memory each). Resize with macOS sips."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = os.path.join(tmp, 'in.jpg'), os.path.join(tmp, 'out.jpg')
+        with open(src, 'wb') as f:
+            f.write(data)
+        try:
+            subprocess.run(['sips', '-Z', str(size), '-s', 'formatOptions', '88', src, '--out', dst],
+                           check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError):
+            print('warning: could not resize the texture (needs macOS sips); kept as is')
+            return data
+        with open(dst, 'rb') as f:
+            return f.read()
+
+
 # ---------------------------------------------------------------- simplify
 def cluster(pos, uv, index, grid):
     xs, ys, zs = pos
@@ -280,7 +299,8 @@ def write_glb(path, doc, mesh, images):
 
     # keep only the colour map: the app sets its own roughness, and this halves the textures
     colour = doc['materials'][0]['pbrMetallicRoughness']['baseColorTexture']['index']
-    images = [images[doc['textures'][colour].get('source', 0)]]
+    mime, data = images[doc['textures'][colour].get('source', 0)]
+    images = [(mime, cap_texture(data))]
 
     def add(data, target=None):
         while len(chunks) % 4:

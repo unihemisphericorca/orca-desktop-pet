@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('pet', {
   hitTest: (overOrca) => ipcRenderer.send('hit-test', overOrca),
   releaseFocus: () => ipcRenderer.send('release-focus'),
   dragging: (on) => ipcRenderer.send('dragging', on),
+  showMenu: () => ipcRenderer.send('show-menu'),
+  onPerf: (cb) => ipcRenderer.on('perf', (_e, name) => cb(name)),
   onPaused: (cb) => ipcRenderer.on('paused', (_e, on) => cb(on)),
   quit: () => ipcRenderer.send('quit'),
   spotify: {

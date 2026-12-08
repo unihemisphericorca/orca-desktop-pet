@@ -8,13 +8,13 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Status of 1.3.0 (new orcas and skins): not yet run as a whole app.** The shaders compile
-> and the models were checked by rendering them. The Windows build in
-> [Releases](../../releases) is still the older 1.1.2. Details: [development log](docs/DEVLOG.md).
+> **Tested (1.3.1) on one Intel MacBook Pro, macOS 26:** all six skins load without errors,
+> and she uses about 20% of one CPU core and 340 MB of memory (Balanced, 36-second sample).
+> Not tested: Windows, other Macs, the packaged app, and long running.
 
 ## Skins
 
-Choose from the menu bar icon → **Skin**. Your choice is remembered.
+Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is remembered.
 
 | Skin | Look |
 | --- | --- |
@@ -23,15 +23,19 @@ Choose from the menu bar icon → **Skin**. Your choice is remembered.
 | Hologram | Translucent cyan and violet with scanlines |
 | Particle hologram | Thousands of points of light, with a trail while swimming |
 | Wireframe hologram | Glowing geometric mesh |
+| ASCII code | Drawn out of live terminal characters |
 
 Click her and she faces you and opens her mouth; click again and it closes.
+
+She also swims into the distance and back, and tips her nose up or down as she climbs or dives.
 
 ## Controls
 
 | Action | What happens |
 | --- | --- |
-| Click | She stays put and the music card appears |
-| Click again, or right click | The card closes and she swims off |
+| Click | She faces you and opens her mouth; the music card appears if a song is playing |
+| Click again | She swims off |
+| Right click | Menu: skin, performance, hide, quit |
 | Double click | Barrel roll |
 | Click and drag | Move her; she rests where you drop her for a while |
 | Menu bar / tray icon | Choose a skin, hide (focus mode), settings folder, Spotify, quit |
