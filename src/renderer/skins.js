@@ -7,11 +7,11 @@ import * as G from './shaders.js';
 const MODELS = {
   realistic: {
     url: '../../assets/orca-realistic.glb',
-    jawLine: [0.375, -0.052, 0.495, -0.068], jawShape: [-0.125, 0.50, 0.014]
+    jawLine: [0.375, -0.052, 0.495, -0.068], jawShape: [-0.125, 0.50, 0.009], reshape: 1
   },
   skeleton: {
     url: '../../assets/orca-skeleton.glb',
-    jawLine: [0.305, -0.028, 0.495, -0.062], jawShape: [-0.150, 0.52, 0]
+    jawLine: [0.305, -0.028, 0.495, -0.062], jawShape: [-0.150, 0.52, 0], reshape: 0
   }
 };
 
@@ -33,10 +33,78 @@ function loadModel(name) {
       const map = mesh.material.map;
       map.colorSpace = THREE.SRGBColorSpace;
       mesh.geometry.computeBoundingBox();
+      if (MODELS[name].reshape) smoothHead(mesh.geometry);
       return { geometry: mesh.geometry, map };
     }).catch((e) => { cache.delete(name); throw e; }));
   }
   return cache.get(name);
+}
+
+// The generated head is lumpy where a real orca is glass smooth. Done once on load: the
+// forehead is evened out, and the shading is calmed around the white eye patches. The
+// patches are a thin separate layer, so their points must stay where they are.
+function smoothHead(geometry) {
+  const pos = geometry.attributes.position, normal = geometry.attributes.normal;
+  const index = geometry.index ? geometry.index.array : [...Array(pos.count).keys()];
+  // vertices split along texture seams must move together, so work on welded points
+  const ids = new Map(), points = [];
+  const id = new Uint32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const key = p.map((v) => Math.round(v * 1e5)).join();
+    if (!ids.has(key)) { ids.set(key, points.length); points.push(p); }
+    id[i] = ids.get(key);
+  }
+  const near = points.map(() => new Set());
+  for (let f = 0; f < index.length; f += 3) {
+    const [a, b, c] = [id[index[f]], id[index[f + 1]], id[index[f + 2]]];
+    near[a].add(b).add(c); near[b].add(a).add(c); near[c].add(a).add(b);
+  }
+  const ramp = THREE.MathUtils.smoothstep;
+  const zone = ([, , z]) => ramp(z, 0.27, 0.31) * (1 - ramp(z, 0.43, 0.47));
+
+  // forehead: smooth and push back a little less, so the ridge goes and the size stays
+  const lift = points.map((p) => zone(p) * ramp(p[1], 0.015, 0.035));
+  const top = points.map((_, i) => i).filter((i) => lift[i] > 0 && near[i].size);
+  for (let pass = 0; pass < 160; pass++) {
+    const step = pass % 2 ? -0.2 : 0.6;
+    const moved = top.map((i) => {
+      const mean = [0, 0, 0];
+      for (const j of near[i]) for (let k = 0; k < 3; k++) mean[k] += points[j][k] / near[i].size;
+      return points[i].map((v, k) => v + (mean[k] - v) * step * lift[i]);
+    });
+    top.forEach((i, n) => { points[i] = moved[n]; });
+  }
+
+  // normals for the whole upper head, rebuilt from the faces and then blurred
+  const sums = points.map(() => new THREE.Vector3());
+  const v = [0, 1, 2].map(() => new THREE.Vector3()), face = new THREE.Vector3(), edge = new THREE.Vector3();
+  for (let f = 0; f < index.length; f += 3) {
+    const t = [id[index[f]], id[index[f + 1]], id[index[f + 2]]];
+    t.forEach((n, k) => v[k].fromArray(points[n]));
+    face.subVectors(v[2], v[1]).cross(edge.subVectors(v[0], v[1]));
+    t.forEach((n) => sums[n].add(face));
+  }
+  sums.forEach((n) => n.normalize());
+  const weight = points.map((p) => zone(p) * ramp(p[1], -0.052, -0.035));
+  const head = points.map((_, i) => i).filter((i) => weight[i] > 0 && near[i].size);
+  for (let pass = 0; pass < 40; pass++) {
+    const blurred = head.map((i) => {
+      const mean = sums[i].clone();
+      for (const j of near[i]) mean.add(sums[j]);
+      return mean.normalize();
+    });
+    head.forEach((i, n) => { sums[i] = blurred[n]; });
+  }
+  const old = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const n = id[i];
+    if (!(weight[n] > 0)) continue;
+    pos.setXYZ(i, ...points[n]);
+    old.fromBufferAttribute(normal, i).lerp(sums[n], weight[n]).normalize();
+    normal.setXYZ(i, old.x, old.y, old.z);
+  }
+  pos.needsUpdate = normal.needsUpdate = true;
 }
 
 function shader(uniforms, vertexShader, fragmentShader, extra = {}) {
@@ -127,9 +195,10 @@ export function createSkins(uniforms, onModel) {
     const box = model.geometry.boundingBox;
     uniforms.uZMin.value = box.min.z;
     uniforms.uZMax.value = box.max.z;
-    uniforms.uAmp.value = (box.max.z - box.min.z) * 0.055;     // ~5.5% of body length
+    uniforms.uAmp.value = (box.max.z - box.min.z) * 0.10;      // each way; see the swim wave in shaders.js
     uniforms.uJawLine.value.fromArray(info.jawLine);
     uniforms.uJawShape.value.fromArray(info.jawShape);
+    uniforms.uShape.value = info.reshape;
 
     if (hitMesh) group.remove(hitMesh);
     hitMesh = new THREE.Mesh(model.geometry, hitMaterial);

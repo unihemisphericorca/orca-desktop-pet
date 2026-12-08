@@ -21,6 +21,16 @@ An Electron app is two programs that pass messages:
 | Spring | Values ease toward a target instead of jumping |
 | Raycast | A line from the camera through a pixel, used to place her and to detect clicks |
 
+## Swimming like an orca
+
+Orcas swim by beating their flukes up and down. Studies of toothed whales measure the movement
+from top to bottom as about 0.17 to 0.25 of body length at the fluke tip and 0.02 to 0.06 at the
+snout, with the beat getting faster (not much bigger) as speed rises
+([Fish, 1998](https://rcremote.wcupa.edu/sciences-mathematics/biology/fFish/documents/1998JEBCompOdontocete.pdf),
+[Fish and others, 2003](https://health-sciences.wcupa.edu/sciences-mathematics/biology/fFish/documents/2003MMS-Stabilization.pdf)).
+The wave in `shaders.js` follows those numbers. Some menu actions (dance, shy, sulk) are
+playful inventions rather than orca behaviour.
+
 ## Things you can tweak
 
 All in `src/renderer/app.js`. Save, then run `npm start` again.

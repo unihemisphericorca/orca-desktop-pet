@@ -40,7 +40,7 @@ const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
   uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
   uPhase: { value: 0 }, uSwing: { value: 1 },
-  uTilt: { value: 0 }, uNod: { value: 0 }, uTail: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
+  uTilt: { value: 0 }, uNod: { value: 0 }, uTail: { value: 0 }, uShape: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
 };
 const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
@@ -670,7 +670,9 @@ function frame() {
     state.spin = Math.abs(wrapAngle(state.spin)) < 0.02 ? 0 : spring(wrapAngle(state.spin), 0, dt, 3);
   }
   uniforms.uPhase.value = swimPhase;
-  uniforms.uSwing.value = act && act.swing !== undefined ? act.swing : 0.45 + 0.65 * speedRatio;
+  // a real orca keeps much the same tail stroke at any cruising speed and beats faster instead
+  uniforms.uSwing.value = act && act.swing !== undefined ? Math.min(act.swing * 0.75, 1.15)
+    : 0.4 + 0.5 * Math.min(1, speedRatio * 2.5) + 0.2 * speedRatio;
   const wave = act && act.swim !== undefined ? act.swim : state.name === S.FACE ? 0.45 : state.name === S.NUDGE ? 0.35 : 1;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
   uniforms.uTail.value = spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);

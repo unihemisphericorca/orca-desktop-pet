@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-09, version 1.9.0
+
+- Head reshaped toward a real orca: blunt rounded snout, slimmer tapered chin, smoother
+  forehead and eye patches (realistic, hologram and ASCII skins)
+- Tail stroke raised to about 0.2 body lengths top to bottom (it was 0.05 to 0.12); the head
+  now answers with a small movement; flippers make small slow adjustments
+- Head smoothing runs once when the model loads (about a quarter of a second in Node)
+- Not rigged: she has no joints or bones, so this is an approximation of orca anatomy.
+  The skeleton skin still draws bones inside the dorsal fin and flukes, which real orcas lack
+
 ## 2026-12-09, version 1.8.0
 
 - Follow my pointer: started from the menu, stops on a click or after a minute

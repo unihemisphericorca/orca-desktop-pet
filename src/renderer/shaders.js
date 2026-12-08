@@ -11,6 +11,7 @@ uniform vec3 uJawShape;     // lowest y of the jaw, angle that closes it, how fa
 uniform float uTilt;        // head tilt in radians; the body stays still
 uniform float uNod;         // head up (+) or down (-), head only
 uniform float uTail;        // tail raised (+) or lowered (-), tail only
+uniform float uShape;       // 1 = reshape this model's snout and chin like a real orca's
 
 vec3 deform(vec3 p) {
   // lower jaw: the models are made mouth-open, so closing rotates it up around the hinge
@@ -24,6 +25,26 @@ vec3 deform(vec3 p) {
   p.z = uJawLine.x + d.x * cos(a) - d.y * sin(a);
   p.y = uJawLine.y + d.y * cos(a) + d.x * sin(a);
   p.z -= uJawShape.z * (1.0 - uJawOpen) * jaw;     // closes under the upper lip, not past it
+
+  // flippers: orcas steer and balance with them, so they make small slow adjustments
+  float side = sign(p.x);
+  float fin = uShape * smoothstep(0.095, 0.125, abs(p.x)) * (1.0 - smoothstep(-0.12, -0.09, p.y))
+            * smoothstep(0.13, 0.16, p.z) * (1.0 - smoothstep(0.29, 0.31, p.z));
+  float flap = side * (0.09 * sin(uPhase * 0.5) + 0.04 * sin(uPhase * 0.23 + side)) * fin;
+  vec2 f = vec2(p.x - side * 0.095, p.y + 0.13);
+  p.x = side * 0.095 + f.x * cos(flap) - f.y * sin(flap);
+  p.y = -0.13 + f.y * cos(flap) + f.x * sin(flap);
+
+  // real orcas have a blunt, rounded head with no beak and a chin that tapers smoothly.
+  // Both are measured from the line where the shut lips meet.
+  float lips = -0.045;
+  float nose = uShape * smoothstep(0.34, 0.50, p.z);
+  if (p.y > lips) p.y = lips + (p.y - lips) * (1.0 + 0.20 * nose);
+  float chin = uShape * smoothstep(0.29, 0.41, p.z) * (1.0 - smoothstep(0.43, 0.49, p.z))
+             * (1.0 - smoothstep(0.09, 0.11, abs(p.x)));        // leaves the flippers alone
+  if (p.y < lips) p.y = lips + (p.y - lips) * (1.0 - 0.30 * chin);
+  p.x *= 1.0 + 0.30 * nose;
+  p.z -= uShape * 0.22 * max(0.0, p.z - 0.465);                 // shortens the pointed tip
 
   // head tilt: only what is ahead of the neck turns, blending in so there is no crease
   float head = smoothstep(0.15, 0.36, p.z);
@@ -45,14 +66,17 @@ vec3 deform(vec3 p) {
   p.z = -0.12 + e.x * cos(t) + e.y * sin(t);
   p.y = e.y * cos(t) - e.x * sin(t);
 
-  // swimming: a vertical wave that grows toward the tail
+  // swimming, as measured on real orcas: an up-and-down (never side to side) wave that is
+  // largest at the flukes, about a fifth of body length from top to bottom, while the head
+  // answers with a much smaller movement of its own
   float len = uZMax - uZMin;
   float along = 1.0 - clamp((p.z - uZMin) / max(0.001, len), 0.0, 1.0);
   float amp = pow(along, 3.0);
-  float k = 6.28318 / (len * 0.62);
+  float k = 6.28318 / (len * 0.95);
   float w = p.z * k + uPhase;
   p.y += sin(w) * uAmp * uSwing * amp * uSwim;
   p.y -= amp * 0.15 * (1.0 - cos(w)) * uAmp * uSwing * uSwim;
+  p.y += sin(uZMax * k + uPhase) * uAmp * uSwing * uSwim * 0.18 * smoothstep(0.05, 0.45, p.z);
   p.y += uBend * pow(along, 1.6) * 0.07;
   return p;
 }
