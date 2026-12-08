@@ -63,7 +63,8 @@ On by default (menu → **Moods**).
 
 ## Follow my pointer
 
-Menu → Actions → Swim → **Follow my pointer**. She swims after it and stops a little short.
+Menu → Actions → Swim → **Follow my pointer**. She swims after it, turning belly up for
+stretches on the way, and stops a little short, the right way up.
 **Click her** to stop, or she stops by herself after a minute. She stays on the screen she is on.
 
 ## Focus timer

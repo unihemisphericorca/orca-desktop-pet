@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.10.0
+
+- Follow my pointer: she swims belly up for stretches while moving, and rights herself to stop
+
 ## 2026-12-09, version 1.9.2
 
 - Icon redrawn as a flat leaping orca, glowing blue on navy; the menu bar uses the same shape

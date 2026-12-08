@@ -256,6 +256,9 @@ function followPointer(dt) {
     pose.speed = spring(pose.speed, 0, dt, 3);
     pose.roll = spring(pose.roll, 0, dt, 2);
   }
+  // while she is on the move she turns belly up for a stretch, then rights herself
+  const bellyUp = away > keep && (state.t + 6) % 10 < 5;
+  state.spin = spring(state.spin, bellyUp ? Math.PI : 0, dt, 2.4);
   if (state.t > FOLLOW_SECONDS) goExplore();
 }
 
@@ -666,7 +669,7 @@ function frame() {
   const speedRatio = Math.min(1.5, pose.speed / CRUISE);
   swimPhase += dt * (1.4 + 2.0 * speedRatio);
   // if something interrupted a roll, ease back upright
-  if (state.spin && state.name !== S.ROLL && !(act && act.def.spins)) {
+  if (state.spin && state.name !== S.ROLL && state.name !== S.FOLLOW && !(act && act.def.spins)) {
     state.spin = Math.abs(wrapAngle(state.spin)) < 0.02 ? 0 : spring(wrapAngle(state.spin), 0, dt, 3);
   }
   uniforms.uPhase.value = swimPhase;
