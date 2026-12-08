@@ -69,6 +69,8 @@ const PERF_MENU = [['eco', 'Eco (lowest use)'], ['balanced', 'Balanced'], ['smoo
 let perf = 'balanced';
 let moods = true;            // nap at night, dance to music, greet you when you return
 let hidden = false;
+const NUDGE_CHOICES = [[0, 'Off'], [30, 'Every 30 minutes'], [45, 'Every 45 minutes'], [60, 'Every hour']];
+let nudgeMinutes = 45;       // water, posture and break reminders
 const HIDE_KEYS = 'Control+Alt+O';     // on a Mac: Control + Option + O
 let trayMenu = null;         // also opened by right-clicking the orca
 const settingsFile = () => path.join(dataDir(), 'settings.json');
@@ -78,10 +80,11 @@ function loadSettings() {
     if (SKIN_MENU.some(([id]) => id === saved.skin)) skin = saved.skin;
     if (PERF_MENU.some(([id]) => id === saved.perf)) perf = saved.perf;
     if (typeof saved.moods === 'boolean') moods = saved.moods;
+    if (NUDGE_CHOICES.some(([m]) => m === saved.nudge)) nudgeMinutes = saved.nudge;
   } catch (e) { /* first run */ }
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods }, null, 2)); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes }, null, 2)); }
   catch (e) { log('could not save settings', String(e)); }
 }
 // hide or show her instantly, from the menu or the keyboard shortcut
@@ -98,6 +101,62 @@ function chooseMoods(on) {
   if (win && !win.isDestroyed()) win.webContents.send('moods', on);
   saveSettings();
 }
+
+// ---------------------------------------------------------------- focus timer and reminders
+let focusEnds = 0;           // when the running focus session finishes, 0 if none
+let nudgeDue = 0;            // when to remind you next
+let nudging = false;         // she is waiting for your click
+const tell = (channel, value) => { if (win && !win.isDestroyed()) win.webContents.send(channel, value); };
+const restartNudgeClock = () => { nudging = false; nudgeDue = Date.now() + nudgeMinutes * 60000; };
+
+// minutes left, next to the menu bar icon
+function showTimeLeft() {
+  if (tray && isMac) tray.setTitle(focusEnds ? ` ${Math.max(1, Math.ceil((focusEnds - Date.now()) / 60000))}m` : '');
+}
+
+function startFocus(minutes) {
+  focusEnds = Date.now() + minutes * 60000;
+  tell('focus', 'start');
+  showTimeLeft();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function stopFocus(finished) {
+  focusEnds = 0;
+  tell('focus', finished ? 'done' : 'stop');
+  nudging = finished;                 // finishing leads straight into a break reminder
+  if (!finished) restartNudgeClock();
+  showTimeLeft();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function chooseNudge(minutes) {
+  nudgeMinutes = minutes;
+  restartNudgeClock();
+  saveSettings();
+}
+
+function nudgeNow() {
+  if (hidden) setHidden(false);
+  nudging = true;
+  tell('nudge');
+}
+
+function startClocks() {
+  restartNudgeClock();
+  setInterval(() => {
+    if (focusEnds) {
+      if (Date.now() >= focusEnds) stopFocus(true);
+      else showTimeLeft();
+      return;                                           // no reminders while you focus
+    }
+    if (!nudgeMinutes || nudging) return;
+    if (powerMonitor.getSystemIdleTime() >= 300) restartNudgeClock();   // away: that was a break
+    else if (!hidden && Date.now() >= nudgeDue) nudgeNow();
+  }, 5000);
+}
+
+ipcMain.on('nudge-done', restartNudgeClock);
 
 // say hello when you come back after five minutes away
 function watchForReturn() {
@@ -256,7 +315,9 @@ function createWindow() {
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
   win.webContents.on('render-process-gone', (_e, d) => log('RENDER GONE', JSON.stringify(d)));
-  win.webContents.on('console-message', (_e, level, message) => { if (level >= 2) log('RENDERER', message); });
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'warning' || e.level === 'error') log('RENDERER', e.message);
+  });
 
   win.showInactive();          // appear without stealing focus
 
@@ -350,6 +411,7 @@ app.whenReady().then(() => {
   createWindow();
   startHitTesting();
   watchForReturn();
+  startClocks();
   if (!globalShortcut.register(HIDE_KEYS, () => setHidden(!hidden))) log('hide shortcut is taken by another app');
 
   spotify = new Spotify(dataDir(), log);
@@ -387,6 +449,22 @@ app.whenReady().then(() => {
         accelerator: HIDE_KEYS,
         checked: hidden,
         click: (item) => setHidden(item.checked)
+      },
+      {
+        label: focusEnds ? `Focus timer (ends ${new Date(focusEnds).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : 'Focus timer',
+        submenu: [
+          ...[15, 25, 50].map((m) => ({ label: `Start ${m} minutes`, click: () => startFocus(m) })),
+          { type: 'separator' },
+          { label: 'Stop', enabled: !!focusEnds, click: () => stopFocus(false) }
+        ]
+      },
+      {
+        label: 'Reminders (water, posture, break)',
+        submenu: [
+          ...NUDGE_CHOICES.map(([m, label]) => ({ label, type: 'radio', checked: m === nudgeMinutes, click: () => chooseNudge(m) })),
+          { type: 'separator' },
+          { label: 'Remind me now', click: nudgeNow }
+        ]
       },
       { label: 'Moods', type: 'checkbox', checked: moods, click: (item) => chooseMoods(item.checked) },
       // only the packaged app can be started by macOS or Windows at login

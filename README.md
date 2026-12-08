@@ -8,9 +8,9 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Tested (1.6.0) on one Intel MacBook Pro, macOS 26, two monitors side by side:** every menu action
-> runs without errors, and the built Mac app starts, using about 20% of one CPU core and 340 MB.
-> Not tested: open at login, the night and music moods, Windows, other Macs, and long running.
+> **Tested (1.7.0, Electron 45) on one Intel MacBook Pro, macOS 26, two monitors side by side:** the
+> menu actions, reminders, focus timer and screen crossing run without errors, and the built Mac app starts.
+> Not tested: a real full-length focus session, open at login, Windows, other Macs, and long running.
 
 ## Skins
 
@@ -61,6 +61,17 @@ On by default (menu → **Moods**).
 | Spotify is playing (if connected) | Dances and spins more often |
 | You return after 5 minutes away | Nods hello |
 
+## Focus timer
+
+Menu → **Focus timer** → 15, 25 or 50 minutes. She goes to a corner and naps, and the minutes left
+show beside her menu bar icon. When time is up she celebrates, then reminds you to take a break.
+
+## Reminders
+
+Every 45 minutes (change or turn off under menu → **Reminders**) she stops, looks at you, slowly
+tilts her head and thinks about water, posture and a break. **Click her** and she swims on.
+No reminders during a focus session, and being away for 5 minutes restarts the countdown.
+
 ## Hide her quickly
 
 Press **Control + Option + O** to hide or show her, before a meeting or screen share.
@@ -91,7 +102,7 @@ The first build may download a small icon tool from electron-builder.
 
 ## Start her on a Mac, step by step
 
-1. **Install Node.js 20 or newer** from <https://nodejs.org> (LTS). Check it in Terminal:
+1. **Install Node.js 22.12 or newer** from <https://nodejs.org> (LTS). Check it in Terminal:
    ```bash
    node -v
    ```

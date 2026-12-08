@@ -135,7 +135,7 @@ layoutCorners();
 
 const S = {
   REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face',
-  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', CROSS: 'cross', ARRIVE: 'arrive'
+  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', NUDGE: 'nudge', CROSS: 'cross', ARRIVE: 'arrive'
 };
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
@@ -146,6 +146,7 @@ const OVERRIDES = ['pitch', 'swing', 'swim', 'tail', 'nod', 'tilt', 'yaw', 'flip
 function enter(name) {
   if (mirroring && name !== S.CROSS && name !== S.ARRIVE) endMirror();
   if (act && act.def.end) act.def.end(act, orcaView);
+  if (state.name === S.NUDGE && name !== S.NUDGE) endNudge();
   act = null;
   state.name = name;
   state.t = 0;
@@ -176,6 +177,62 @@ function mood() {
   return hour >= 22 || hour < 6 ? 'sleepy' : 'calm';
 }
 
+// ---------------------------------------------------------------- focus timer and reminders
+const THOUGHTS = [['\u{1F4A7}', 'Drink some water'], ['\u{1F9D8}', 'Check your posture'], ['\u2615', 'Take a little break']];
+const thought = document.getElementById('thought');
+let focusing = false;
+let after = [];              // actions to play one after another
+
+// she stops, looks at you and thinks about it until you click her
+function nudge(first = 0) {
+  if (press) return;
+  held = false;
+  bubble.classList.remove('show');
+  enter(S.NUDGE);
+  state.first = first;
+  state.anchor = { x: pose.x, y: pose.y };
+  depthAim = 0.1;
+}
+
+function showThought() {
+  const [icon, words] = THOUGHTS[(state.first + Math.floor(state.t / 4)) % THOUGHTS.length];
+  thought.children[0].textContent = icon;
+  thought.children[1].textContent = words;
+  thought.classList.toggle('show', state.t > 1.2);
+}
+
+function endNudge() {
+  thought.classList.remove('show');
+  if (window.pet && window.pet.nudgeDone) window.pet.nudgeDone();
+}
+
+// work time: off to a corner to sleep, well out of your way
+function settleToSleep() {
+  goRest();
+  depthAim = 0.65;
+  state.until = now() + 7;
+}
+
+function playNext() {
+  const name = after.shift();
+  if (name === 'break') nudge(2);
+  else perform(name);
+}
+
+if (window.pet && window.pet.onFocus) {
+  window.pet.onFocus((what) => {
+    focusing = what === 'start';
+    after = [];
+    if (what === 'start') settleToSleep();
+    if (what === 'stop') goExplore();
+    if (what === 'done') {                   // celebrate, then suggest the break
+      after = ['doubleroll', 'dance', 'break'];
+      perform('happy');
+    }
+  });
+  window.pet.onNudge(() => nudge(0));
+}
+
 function pickTrick() {
   const list = { calm: OWN_ACTIONS, sleepy: NIGHT_ACTIONS, playful: MUSIC_ACTIONS }[mood()];
   perform(list[Math.floor(Math.random() * list.length)]);
@@ -203,6 +260,8 @@ const orcaView = {
 // everything the menu can ask for
 function perform(name) {
   if (press) return;                    // not while you are holding her
+  // a welcome-back nod must not cancel a reminder or wake her from a focus session
+  if (name === 'greet' && (focusing || state.name === S.NUDGE)) return;
   held = false;
   bubble.classList.remove('show');
   state.home = null;
@@ -390,7 +449,8 @@ function updateState(dt) {
       const d = steer(dt, aim.x, aim.y, 0.28);
       if (d < 26 && state.t > 3) pose.speed = spring(pose.speed, 2.5, dt, 2);
       if (t > state.until) {
-        if (t > (state.nextTrick || 0)) {
+        if (focusing) perform('nap');
+        else if (t > (state.nextTrick || 0)) {
           // rare, and never back to back; more often when music is on
           state.nextTrick = t + (mood() === 'playful' ? rand(15, 30) : rand(35, 70));
           pickTrick();
@@ -484,8 +544,18 @@ function updateState(dt) {
         const quiet = act.def.rest;
         state.spin = 0;
         state.flip = 0;
-        if (quiet) goRest(); else goExplore();
+        if (after.length) playNext();
+        else if (focusing) settleToSleep();
+        else if (quiet) goRest(); else goExplore();
       }
+      break;
+    }
+
+    case S.NUDGE: {
+      aim.x = state.anchor.x; aim.y = state.anchor.y;
+      const d = steer(dt, aim.x, aim.y, 0.15);
+      if (d < 30) pose.speed = spring(pose.speed, 1.2, dt, 2.4);
+      showThought();
       break;
     }
 
@@ -570,7 +640,7 @@ function frame() {
   }
   uniforms.uPhase.value = swimPhase;
   uniforms.uSwing.value = act && act.swing !== undefined ? act.swing : 0.45 + 0.65 * speedRatio;
-  const wave = act && act.swim !== undefined ? act.swim : state.name === S.FACE ? 0.45 : 1;
+  const wave = act && act.swim !== undefined ? act.swim : state.name === S.FACE ? 0.45 : state.name === S.NUDGE ? 0.35 : 1;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
   uniforms.uTail.value = spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);
   uniforms.uNod.value = spring(uniforms.uNod.value, (act && act.nod) || 0, dt, 8);
@@ -582,7 +652,9 @@ function frame() {
   // while you have her attention she tilts her head one way, then the other
   const looking = held && state.name === S.FACE;
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
-  uniforms.uTilt.value = spring(uniforms.uTilt.value, act && act.tilt !== undefined ? act.tilt : sway * 0.55, dt, act ? 10 : 5);
+  // reminding you: the same head tilt, but slow
+  const slow = state.name === S.NUDGE ? Math.sin(state.t * 0.8) * 0.5 : sway * 0.55;
+  uniforms.uTilt.value = spring(uniforms.uTilt.value, act && act.tilt !== undefined ? act.tilt : slow, dt, act ? 10 : 5);
   uniforms.uBend.value = pose.bend;
 
   if (pivot) {
@@ -591,8 +663,8 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = act && act.yaw !== undefined ? act.yaw : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
-    const yawRate = state.name === S.FACE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
+    const targetYaw = act && act.yaw !== undefined ? act.yaw : state.name === S.NUDGE ? 0 : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
+    const yawRate = state.name === S.FACE || state.name === S.NUDGE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
@@ -618,6 +690,8 @@ function frame() {
     bubble.style.top = Math.max(180, sy - 58).toFixed(1) + 'px';
     const scale = clamp(0.55 + 180 / Math.max(300, sy + 420), 0.62, 0.86);
     bubble.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    thought.style.left = clamp(sx, 130, W - 130).toFixed(1) + 'px';
+    thought.style.top = Math.max(70, sy - 90).toFixed(1) + 'px';
   }
 
   // report her screen rectangle ~12x a second; the main process uses it for click-through
@@ -794,7 +868,8 @@ canvas.addEventListener('pointerup', (e) => {
       : e.clientY >= H - 8 ? 'down' : e.clientY <= 8 ? 'up' : null;
     if (edge) goCross(edge);
   } else {
-    if (held) release();            // click again: bubble away, she swims free
+    if (state.name === S.NUDGE) goExplore();     // thanks: back to swimming
+    else if (held) release();       // click again: bubble away, she swims free
     else hold();                    // first click: bubble appears, she stays put
   }
 });
@@ -931,7 +1006,7 @@ window.__orca = {
   setBackdrop: (on) => { scene.background = on ? new THREE.Color(0xcfdde6) : null; },
   setJaw: (v) => { pose.jaw = v; },
   freeze: (v) => { frozen = v; },
-  hold, release, setSkin, perform,
+  hold, release, setSkin, perform, nudge,
   showCard: (on) => bubble.classList.toggle('show', on !== false),
   isHeld: () => held,
   spin: () => state.spin || 0,        // how far she is rolled over

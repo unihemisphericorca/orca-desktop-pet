@@ -137,6 +137,22 @@
   .controls button:active { transform: scale(.94); }
   .controls button:hover { opacity: 1; }
   #bubble:not(.show) .controls button { pointer-events: none; }
+
+  /* what she is thinking about when she reminds you */
+  #thought {
+    position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none;
+    transform: translate(-50%, -100%); opacity: 0; transition: opacity .6s ease;
+    display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-radius: 30px;
+    background: rgba(244, 251, 255, .94); color: #12384c; font-size: 15px; white-space: nowrap;
+    box-shadow: 0 8px 22px rgba(0, 24, 40, .22);
+  }
+  #thought.show { opacity: 1; }
+  #thought .icon { font-size: 24px; }
+  #thought::before, #thought::after {
+    content: ""; position: absolute; border-radius: 50%; background: rgba(244, 251, 255, .94);
+  }
+  #thought::before { width: 14px; height: 14px; left: 44%; bottom: -17px; }
+  #thought::after { width: 8px; height: 8px; left: 49%; bottom: -29px; }
 </style>
 </head>
 <body>
@@ -144,6 +160,8 @@
   <div id="shadow"></div>
   
   <canvas id="c"></canvas>
+
+  <div id="thought" aria-live="polite"><span class="icon"></span><span class="words"></span></div>
 
   <div id="bubble" aria-live="polite">
     <div class="glass">

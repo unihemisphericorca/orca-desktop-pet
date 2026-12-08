@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-09, version 1.7.0
+
+- Electron 33.4.11 to 45.6.1. 36 s samples: 18% of one core and 418 MB from source, 25% and
+  388 MB as the built app (1.6.0 was about 20% and 340 MB)
+- Electron now fetches its engine in a separate step (`npm run engine`)
+- Focus timer: she naps while you work and celebrates at the end
+- Reminders: she stares, tilts her head slowly and thinks of water, posture and break until clicked
+
 ## 2026-12-09, version 1.6.0
 
 - 20 more movement actions; menu grouped into Swim, Tricks, Expressions, Rest
