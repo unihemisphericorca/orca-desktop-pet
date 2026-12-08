@@ -7,11 +7,11 @@ import * as G from './shaders.js';
 const MODELS = {
   realistic: {
     url: '../../assets/orca-realistic.glb',
-    jawLine: [0.375, -0.052, 0.495, -0.068], jawShape: [-0.125, 0.52]
+    jawLine: [0.375, -0.052, 0.495, -0.068], jawShape: [-0.125, 0.50, 0.014]
   },
   skeleton: {
     url: '../../assets/orca-skeleton.glb',
-    jawLine: [0.305, -0.028, 0.495, -0.062], jawShape: [-0.150, 0.52]
+    jawLine: [0.305, -0.028, 0.495, -0.062], jawShape: [-0.150, 0.52, 0]
   }
 };
 

@@ -40,7 +40,7 @@ const uniforms = {
   uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
   uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
   uPhase: { value: 0 }, uSwing: { value: 1 },
-  uTilt: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector2() }
+  uTilt: { value: 0 }, uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector3() }
 };
 const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
@@ -666,7 +666,7 @@ function frame() {
   uniforms.uPhase.value = swimPhase;
   uniforms.uSwing.value = act && act.swing !== undefined ? act.swing : 0.45 + 0.65 * speedRatio;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, state.name === S.FACE ? 0.45 : 1, dt, 1.6);
-  uniforms.uJawOpen.value = clamp(pose.jaw * 3, 0, 1);
+  uniforms.uJawOpen.value = clamp(pose.jaw * 2.5, 0, 0.85);     // not quite as wide as modelled
   // while you have her attention she tilts her head one way, then the other
   const looking = held && state.name === S.FACE;
   const sway = looking ? Math.sin(state.t * 1.5) : 0;

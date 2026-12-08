@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.5.2
+
+- Jaw looks more natural: closes under the upper lip, opens a little less wide
+
 ## 2026-12-09, version 1.5.0 (1.4.0 and its follow-ups)
 
 - Actions menu with orca behaviours (`actions.js`)
