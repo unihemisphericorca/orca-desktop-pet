@@ -35,6 +35,9 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Number of particles, trail length | `PARTICLES`, `TRAIL` in `skins.js` |
 | Jaw hinge and angle | `MODELS` in `skins.js` |
 | Frame rate | `FPS` |
+| Orca behaviours | `src/renderer/actions.js` |
+| What she does on her own | `OWN_ACTIONS` |
+| Spray, bubbles, fish | `src/renderer/fx.js` |
 
 ## What changed in 1.2.0, and why
 

@@ -8,9 +8,10 @@ when you click her.
 
 ![The realistic orca model](docs/screenshot.png)
 
-> **Tested (1.3.1) on one Intel MacBook Pro, macOS 26:** all six skins load without errors,
-> and she uses about 20% of one CPU core and 340 MB of memory (Balanced, 36-second sample).
-> Not tested: Windows, other Macs, the packaged app, and long running.
+> **Tested (1.4.0) on one Intel MacBook Pro, macOS 26, with two monitors side by side:** the actions
+> run without errors and she crosses from one screen to the other. CPU and memory were last
+> measured on 1.3.1: about 20% of one core and 340 MB (Balanced, 36-second sample).
+> Not tested: Windows, other Macs, stacked monitors, the packaged app, and long running.
 
 ## Skins
 
@@ -25,17 +26,40 @@ Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is rem
 | Wireframe hologram | Glowing geometric mesh |
 | ASCII code | Drawn out of live terminal characters |
 
-Click her and she faces you and opens her mouth; click again and it closes.
+Her mouth stays shut while she swims. Click her and she faces you, opens her mouth and tilts
+her head from side to side; click again and she closes it and swims off.
 
 She also swims into the distance and back, and tips her nose up or down as she climbs or dives.
+
+## Orca actions
+
+Right-click her → **Actions**.
+
+| Action | What real orcas are doing |
+| --- | --- |
+| Breathe | Surfacing to blow and take air |
+| Spyhop | Standing upright to look above the water |
+| Breach | Leaping clear and crashing back |
+| Porpoise | Travelling fast in low leaps |
+| Tail slap | Smacking the water with the flukes |
+| Barrel roll, belly-up swim | Play |
+| Echolocate | Clicking and listening for echoes |
+| Bubble ring, chase a fish | Play and hunting |
+| Nap | Resting one half of the brain at a time |
+
+**Two monitors:** drag her to the shared edge, or choose **Actions → Swim to the other screen**.
+She also visits on her own now and then.
+
+There is also: say hello, swim in circles, swim far away, come close and rest in a corner.
+On her own she picks the quieter ones now and then. The actions are silent.
 
 ## Controls
 
 | Action | What happens |
 | --- | --- |
-| Click | She faces you and opens her mouth; the music card appears if a song is playing |
+| Click | She faces you, opens her mouth and tilts her head; the music card appears if a song is playing |
 | Click again | She swims off |
-| Right click | Menu: skin, performance, hide, quit |
+| Right click | Menu: actions, skin, performance, hide, quit |
 | Double click | Barrel roll |
 | Click and drag | Move her; she rests where you drop her for a while |
 | Menu bar / tray icon | Choose a skin, hide (focus mode), settings folder, Spotify, quit |

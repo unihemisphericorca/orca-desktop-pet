@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-09, version 1.4.0
+
+- Actions menu with orca behaviours (`actions.js`) and water effects (`fx.js`)
+- She does the quieter ones on her own while resting
+- Mouth now closes fully; opens with a head tilt when clicked
+- Crosses between monitors: one window that moves to the next screen when she swims off the edge
+
 ## 2026-12-09, version 1.3.1 (first real run feedback)
 
 - First run on the Intel MacBook Pro: she appears; the menu bar icon was not found

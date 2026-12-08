@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createSkins } from './skins.js';
+import { createFx } from './fx.js';
+import { ACTIONS } from './actions.js';
 
 const canvas = document.getElementById('c');
 let W = window.innerWidth;
@@ -124,11 +126,18 @@ layoutCorners();
 const S = {
   REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face', PATROL: 'patrol',
   DEPART: 'depart', DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll',
-  FIG8: 'fig8', LOOP: 'loop'
+  FIG8: 'fig8', LOOP: 'loop', ACT: 'act', CROSS: 'cross', ARRIVE: 'arrive'
 };
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
-function enter(name) { state.name = name; state.t = 0; }
+let act = null;          // the orca behaviour being performed, see actions.js
+
+function enter(name) {
+  if (act && act.def.end) act.def.end(act, orcaView);
+  act = null;
+  state.name = name;
+  state.t = 0;
+}
 
 // how deep into the screen she is heading
 let depthAim = 0.3;
@@ -170,11 +179,56 @@ function nextTrick() {
   return t.name;
 }
 
+// what she does on her own: the quieter behaviours, so she does not distract you
+const OWN_ACTIONS = ['breathe', 'breathe', 'breathe', 'echolocate', 'bubblering', 'spyhop', 'roll', 'circle', 'nap'];
+
 function pickTrick() {
-  // a barrel roll reads best while she is cruising, not while resting
-  if (Math.random() < 0.55) startRoll();
-  else goCircle();
+  perform(OWN_ACTIONS[Math.floor(Math.random() * OWN_ACTIONS.length)]);
 }
+
+// ---------------------------------------------------------------- orca behaviours
+const fx = createFx(document.getElementById('stage'));
+const orcaView = {
+  pose, state, fx,
+  W: () => W,
+  H: () => H,
+  halfLen: () => HALF_LEN,
+  halfH: () => HALF_HGT,
+  size: () => HALF_LEN * 2 * depthScale(pose.depth),     // her length on screen right now
+  // screen position of a spot on her body, in body lengths (up, toward the nose)
+  point: (up, ahead) => {
+    if (!pivot) return { x: pose.x, y: pose.y };
+    const v = new THREE.Vector3(0, up * bodySize.z, ahead * bodySize.z);
+    pivot.localToWorld(v).project(camera);
+    return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
+  },
+  steer: (dt, x, y, speedScale, turnScale) => steer(dt, x, y, speedScale, turnScale)
+};
+
+// everything the menu can ask for
+function perform(name) {
+  if (press) return;                    // not while you are holding her
+  held = false;
+  bubble.classList.remove('show');
+  state.home = null;
+  if (name === 'screen') { goCross(sides[0]); return; }
+  if (name === 'hello') return hold();
+  if (name === 'roll') return startRoll();
+  if (name === 'circle') return goCircle();
+  if (name === 'corner') return goRest();
+  if (name === 'far' || name === 'close') {
+    goExplore();
+    depthAim = name === 'far' ? 1 : 0;
+    return;
+  }
+  const def = ACTIONS[name];
+  if (!def) return;
+  enter(S.ACT);
+  act = { def, dt: 0 };
+  depthAim = 0.25;
+  def.begin(act, orcaView);
+}
+if (window.pet && window.pet.onAction) window.pet.onAction(perform);
 
 function nearestCorner() {
   let best = CORNERS[0], bd = 1e9;
@@ -194,8 +248,53 @@ function goRest() {
   state.until = now() + rand(20, 60);          // spec: 20-60 s, sometimes longer
 }
 
+// ---------------------------------------------------------------- other monitors
+let sides = [];              // directions that have another screen
+let nextCrossAt = 0;
+
+// swim off that edge; the window then follows her to the next screen
+function goCross(side) {
+  if (!sides.includes(side)) return false;
+  enter(S.CROSS);
+  state.side = side;
+  state.asked = false;
+  state.home = null;
+  depthAim = 0.3;
+  nextCrossAt = now() + 90;
+  return true;
+}
+
+if (window.pet && window.pet.onScreens) {
+  window.pet.onScreens((list) => { sides = list; });
+  window.pet.onArrived((side, along) => {
+    setTimeout(() => {                   // give the window a moment to take its new size
+      resizeToViewport();
+      const out = HALF_LEN * 0.8;
+      const across = clamp(along, 0.15, 0.85);
+      if (side === 'right' || side === 'left') {
+        pose.x = side === 'right' ? -out : W + out;
+        pose.y = H * across;
+        aim.x = side === 'right' ? W * 0.3 : W * 0.7;
+        aim.y = pose.y;
+      } else {
+        pose.x = W * across;
+        pose.y = side === 'down' ? -out : H + out;
+        aim.x = pose.x;
+        aim.y = side === 'down' ? H * 0.35 : H * 0.65;
+      }
+      pose.heading = Math.atan2(aim.y - pose.y, aim.x - pose.x);
+      enter(S.ARRIVE);
+    }, 150);
+  });
+}
+
 function goExplore() {
   state.home = null;
+  // now and then she visits your other screen
+  if (sides.length && now() > nextCrossAt && Math.random() < 0.15) {
+    goCross(sides[Math.floor(Math.random() * sides.length)]);
+    return;
+  }
   depthAim = Math.random();        // sometimes off into the distance, sometimes up close
   // exploration stays near the edges, never straight through the middle
   const edge = Math.floor(rand(0, 4));
@@ -256,7 +355,7 @@ function depart() {
 }
 
 // ---------------------------------------------------------------- steering
-function steer(dt, targetX, targetY, speedScale = 1) {
+function steer(dt, targetX, targetY, speedScale = 1, turnScale = 1) {
   const dx = targetX - pose.x;
   const dy = targetY - pose.y;
   const dist = Math.hypot(dx, dy);
@@ -264,7 +363,7 @@ function steer(dt, targetX, targetY, speedScale = 1) {
   const delta = wrapAngle(wanted - pose.heading);
 
   // rate-limited turn: she always arcs into a new direction instead of sliding
-  const maxTurn = TURN_RATE * dt;
+  const maxTurn = TURN_RATE * turnScale * dt;
   pose.heading = wrapAngle(pose.heading + clamp(delta, -maxTurn, maxTurn));
 
   // slow down while turning hard, accelerate when aligned
@@ -354,11 +453,9 @@ function updateState(dt) {
       if (held && state.anchor) { aim.x = state.anchor.x; aim.y = state.anchor.y; }
       const d = steer(dt, aim.x, aim.y, held ? 0.15 : 0.5);
       if (d < 30) pose.speed = spring(pose.speed, 1.5, dt, 2.4);
-      // phases: 0-0.4 slow, 0.4-1.5 turn, 1.5-2.2 curious, 2.2-4.5 look around
+      // phases for an unclicked look: 0-0.4 slow, 0.4-1.5 turn, 1.5-2.2 curious
       if (held) {
-        const baseX = state.anchor ? state.anchor.x : W * 0.5;
-        pose.jaw = spring(pose.jaw, 0.20, dt, 4);
-        aim.x = baseX + Math.sin(now() * 0.55) * 30;      // slow look, left then right
+        pose.jaw = spring(pose.jaw, 0.34, dt, 4);          // mouth open for you
       } else if (state.t < 0.4) pose.jaw = spring(pose.jaw, 0.12, dt, 4);
       else if (state.t < 1.5) pose.jaw = spring(pose.jaw, 0.5, dt, 4);
       else if (state.t < 2.2) pose.jaw = spring(pose.jaw, 0.85, dt, 4);
@@ -420,6 +517,45 @@ function updateState(dt) {
       break;
     }
 
+    case S.CROSS: {
+      const horizontal = state.side === 'left' || state.side === 'right';
+      const far = state.side === 'right' || state.side === 'down' ? 1 : -1;
+      const gone = HALF_LEN * 0.7;
+      const out = horizontal
+        ? (far > 0 ? pose.x > W + gone : pose.x < -gone)
+        : (far > 0 ? pose.y > H + gone : pose.y < -gone);
+      if (!out) {
+        const tx = horizontal ? (far > 0 ? W * 2 : -W) : pose.x;
+        const ty = horizontal ? pose.y : (far > 0 ? H * 2 : -H);
+        steer(dt, tx, ty, 2.6, 1.8);
+      } else if (!state.asked) {
+        state.asked = true;
+        pose.speed = 0;
+        window.pet.cross(state.side, horizontal ? pose.y / H : pose.x / W);
+      }
+      if (state.t > 25) goExplore();            // gave up: that screen may be gone
+      break;
+    }
+
+    case S.ARRIVE: {
+      const d = steer(dt, aim.x, aim.y, 1.8, 1.5);
+      if (d < 60 || state.t > 12) goRest();
+      break;
+    }
+
+    case S.ACT: {
+      act.dt = dt;
+      act.pitch = act.bend = act.swing = act.jaw = undefined;
+      act.def.step(act, orcaView, state.t, dt);
+      pose.jaw = spring(pose.jaw, act.jaw || 0, dt, 8);
+      if (act.done || state.t > act.def.dur) {
+        const quiet = act.def.rest;
+        state.spin = 0;
+        if (quiet) goRest(); else goExplore();
+      }
+      break;
+    }
+
     case S.SETTLE: {
       pose.speed = spring(pose.speed, 0, dt, 3);
       pose.jaw = spring(pose.jaw, 0, dt, 4);
@@ -436,8 +572,8 @@ function updateState(dt) {
       break;
   }
 
-  if (state.name !== S.FACE) pose.jaw = spring(pose.jaw, 0, dt, 3);
-  clampToScreen();
+  if (state.name !== S.FACE && state.name !== S.ACT) pose.jaw = spring(pose.jaw, 0, dt, 3);
+  if (state.name !== S.CROSS && state.name !== S.ARRIVE) clampToScreen();
 }
 
 // ---------------------------------------------------------------- render loop
@@ -495,11 +631,19 @@ function frame() {
   // tail beat rate follows her speed: ~0.22 Hz resting, ~0.55 Hz cruising
   const speedRatio = Math.min(1.5, pose.speed / CRUISE);
   swimPhase += dt * (1.4 + 2.0 * speedRatio);
+  // if something interrupted a roll, ease back upright
+  if (state.spin && state.name !== S.ROLL && !(act && act.def.spins)) {
+    state.spin = Math.abs(wrapAngle(state.spin)) < 0.02 ? 0 : spring(wrapAngle(state.spin), 0, dt, 3);
+  }
   uniforms.uPhase.value = swimPhase;
-  uniforms.uSwing.value = 0.45 + 0.65 * speedRatio;
+  uniforms.uSwing.value = act && act.swing !== undefined ? act.swing : 0.45 + 0.65 * speedRatio;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, state.name === S.FACE ? 0.45 : 1, dt, 1.6);
   uniforms.uJawOpen.value = clamp(pose.jaw * 3, 0, 1);
-  uniforms.uBend.value = pose.bend;
+  // while you have her attention she tilts her head one way, then the other
+  const looking = held && state.name === S.FACE;
+  const sway = looking ? Math.sin(state.t * 1.5) : 0;
+  pose.tilt = spring(pose.tilt || 0, sway * 0.38, dt, 5);
+  uniforms.uBend.value = pose.bend + ((act && act.bend) || 0);
 
   if (pivot) {
     // heading -> visual yaw: nose right at -π/2, nose left at +π/2, head-on at 0
@@ -507,7 +651,7 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
+    const targetYaw = state.name === S.FACE ? Math.PI * 0.10 + sway * 0.22 : sideYaw;
     const yawRate = state.name === S.FACE ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
@@ -515,10 +659,11 @@ function frame() {
     placeAt(pose.x, pose.y, root.position);
     // nose up when climbing, down when diving; then yaw; then roll around her own length
     const climb = -Math.sin(pose.heading) * Math.min(1, pose.speed / CRUISE);
-    pose.pitch = spring(pose.pitch, climb * 0.5, dt, 2);
+    const posed = act && act.pitch !== undefined;
+    pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
     root.quaternion.setFromAxisAngle(AXIS_Z, pose.pitch * Math.sin(yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
-      .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
+      .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5 + pose.tilt));
     root.scale.setScalar(depthScale(pose.depth));
   }
 
@@ -578,6 +723,7 @@ function frame() {
     }
   }
 
+  fx.update(dt, W, H);
   skins.update(t, pose.speed);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -676,6 +822,9 @@ canvas.addEventListener('pointerup', (e) => {
     // released: this position is now the user's anchor and outranks corner preference
     enter(S.SETTLE);
     aim.x = pose.x; aim.y = pose.y;
+    const edge = e.clientX >= W - 12 ? 'right' : e.clientX <= 12 ? 'left'
+      : e.clientY >= H - 8 ? 'down' : e.clientY <= 8 ? 'up' : null;
+    if (edge) goCross(edge);
   } else {
     if (held) release();            // click again: bubble away, she swims free
     else hold();                    // first click: bubble appears, she stays put
@@ -837,9 +986,10 @@ window.__orca = {
     return out;
   },
   freeze: (v) => { frozen = v; },
-  hold, release, nextTrick, setSkin,
+  hold, release, nextTrick, setSkin, perform,
   showCard: (on) => bubble.classList.toggle('show', on !== false), trickName: () => TRICKS[(trickIndex - 1 + TRICKS.length) % TRICKS.length].name,
   isHeld: () => held,
+  spin: () => state.spin || 0,
   setHeading: (v) => { pose.heading = v; },
   setRoll: (v) => { pose.roll = v; },
   setDepth: (d) => { depthAim = d; pose.depth = d; },

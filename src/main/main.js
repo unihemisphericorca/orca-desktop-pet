@@ -44,6 +44,15 @@ const SKIN_MENU = [
   ['wireframe', 'Wireframe hologram'],
   ['ascii', 'ASCII code']
 ];
+// what the Actions menu offers (null draws a divider)
+const ACTION_MENU = [
+  ['hello', 'Say hello'], null,
+  ['breathe', 'Breathe (blow)'], ['spyhop', 'Spyhop (look around)'], ['breach', 'Breach'],
+  ['porpoise', 'Porpoise'], ['tailslap', 'Tail slap'], ['roll', 'Barrel roll'], ['bellyup', 'Belly-up swim'], null,
+  ['echolocate', 'Echolocate'], ['bubblering', 'Blow a bubble ring'], ['fish', 'Chase a fish'], null,
+  ['nap', 'Nap (half-brain sleep)'], ['circle', 'Swim in circles'], ['far', 'Swim far away'],
+  ['close', 'Come close'], ['corner', 'Rest in a corner'], ['screen', 'Swim to the other screen']
+];
 let skin = 'realistic';      // saved in settings.json so it survives a restart
 const PERF_MENU = [['eco', 'Eco (lowest use)'], ['balanced', 'Balanced'], ['smooth', 'Smooth']];
 let perf = 'balanced';
@@ -77,8 +86,40 @@ let orcaRects = null;        // {x, y, w, h} in window CSS px, reported by the r
 // Full work area of the current display: she roams the actual desktop, not a box.
 // Clicks still pass through everywhere except her body and the bubble controls.
 
+// ---------------------------------------------------------------- more than one monitor
+// One window lives on one screen at a time; when she swims off an edge, it moves with her.
+let displayId = null;
+const currentDisplay = () =>
+  screen.getAllDisplays().find((d) => d.id === displayId) || screen.getPrimaryDisplay();
+
+// other screens, each with the direction it lies in from the one she is on
+function neighbours() {
+  const here = currentDisplay();
+  const middle = (d) => ({ x: d.bounds.x + d.bounds.width / 2, y: d.bounds.y + d.bounds.height / 2 });
+  const a = middle(here);
+  return screen.getAllDisplays().filter((d) => d.id !== here.id).map((display) => {
+    const b = middle(display), dx = b.x - a.x, dy = b.y - a.y;
+    const side = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+    return { side, display };
+  });
+}
+
+function sendScreens() {
+  if (win && !win.isDestroyed()) win.webContents.send('screens', neighbours().map((n) => n.side));
+}
+
+ipcMain.on('cross', (_e, side, along) => {
+  const next = neighbours().find((n) => n.side === side);
+  if (!win || win.isDestroyed() || !next) return;
+  displayId = next.display.id;
+  win.setBounds(next.display.workArea);
+  log('crossed to screen', side, JSON.stringify(next.display.workArea));
+  win.webContents.send('arrived', side, along);
+  sendScreens();
+});
+
 function createWindow() {
-  const { workArea } = screen.getPrimaryDisplay();
+  const { workArea } = currentDisplay();
 
   win = new BrowserWindow({
     width: workArea.width,
@@ -113,6 +154,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('skin', skin);
     win.webContents.send('perf', perf);
+    sendScreens();
   });
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
@@ -296,6 +338,13 @@ app.whenReady().then(() => {
     function buildTrayMenu() {
       trayMenu = Menu.buildFromTemplate([
       {
+        label: 'Actions',
+        submenu: ACTION_MENU.map((a) => (a ? {
+          label: a[1],
+          click: () => { if (win && !win.isDestroyed()) win.webContents.send('action', a[0]); }
+        } : { type: 'separator' }))
+      },
+      {
         label: 'Skin',
         submenu: SKIN_MENU.map(([id, label]) => ({
           label, type: 'radio', checked: id === skin, click: () => chooseSkin(id)
@@ -367,8 +416,9 @@ app.whenReady().then(() => {
 
   const refit = () => {
     if (!win || win.isDestroyed()) return;
-    const { workArea } = screen.getPrimaryDisplay();
+    const { workArea } = currentDisplay();       // falls back if her screen was unplugged
     win.setBounds(workArea);
+    sendScreens();
     log('refit to display', JSON.stringify(workArea));
   };
   screen.on('display-metrics-changed', refit);
