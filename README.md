@@ -6,11 +6,25 @@ A small 3D orca that swims across your desktop on a transparent, click-through o
 She rests in the corners while you work, rolls now and then, and carries a Spotify card
 when you click her.
 
-![The orca swimming on a desktop](docs/screenshot.png)
+![The realistic orca model](docs/screenshot.png)
 
-> **Status of 1.2.0 (macOS support and fixes): syntax-checked only, not yet run.**
-> If something fails, the Windows build in [Releases](../../releases) is still 1.1.2.
-> Details: [development log](docs/DEVLOG.md).
+> **Status of 1.3.0 (new orcas and skins): not yet run as a whole app.** The shaders compile
+> and the models were checked by rendering them. The Windows build in
+> [Releases](../../releases) is still the older 1.1.2. Details: [development log](docs/DEVLOG.md).
+
+## Skins
+
+Choose from the menu bar icon → **Skin**. Your choice is remembered.
+
+| Skin | Look |
+| --- | --- |
+| Realistic | Photo-style orca with softly glowing cyan seams |
+| Skeleton | Cyber skeleton |
+| Hologram | Translucent cyan and violet with scanlines |
+| Particle hologram | Thousands of points of light, with a trail while swimming |
+| Wireframe hologram | Glowing geometric mesh |
+
+Click her and she faces you and opens her mouth; click again and it closes.
 
 ## Controls
 
@@ -20,7 +34,7 @@ when you click her.
 | Click again, or right click | The card closes and she swims off |
 | Double click | Barrel roll |
 | Click and drag | Move her; she rests where you drop her for a while |
-| Menu bar / tray icon | Skin, hide (focus mode), settings folder, Spotify, quit |
+| Menu bar / tray icon | Choose a skin, hide (focus mode), settings folder, Spotify, quit |
 
 ## Start her on a Mac, step by step
 
@@ -159,28 +173,26 @@ To revoke, use tray → **Disconnect Spotify**, and remove the app at
 ```
 src/main/       the desktop window, menu bar icon, Spotify (runs in Node)
 src/renderer/   the orca herself: page, 3D drawing, swimming logic
-assets/         the 3D model and icons (assets/source/ keeps the untouched original)
-tools/          Blender and debugging helper scripts
+assets/         the two 3D models and icons
+tools/          model shrinking, Blender preview and debugging scripts
 docs/           how it works, development log, screenshot
 ```
 
 Want to understand or change her? Read **[How it works](docs/HOW-IT-WORKS.md)**.
 
-## Credits
+## Credit and licence
 
-The orca model is **"Orca Killer Whale" by Lippanen** on Sketchfab, licensed
-**CC BY 4.0** — attribution is required and is shown in the app's tray menu.
+Created by **Rachel** ([unihemisphericorca](https://github.com/unihemisphericorca)).
+**If you use this project or build on its idea, please credit the author:**
 
-- Author: <https://sketchfab.com/jaakko.itapalo.edu>
-- Source: <https://sketchfab.com/3d-models/orca-killer-whale-7c01c438ff03401d8e77127154c041c7>
-- Licence: <https://creativecommons.org/licenses/by/4.0/>
+> Based on Orca Desktop Pet by Rachel (https://github.com/unihemisphericorca/orca-desktop-pet)
 
-The dorsal fin was gently rounded from the original mesh; the rest of the geometry is
-untouched.
+Reusing the code or creative work requires that credit: see [LICENSE](LICENSE).
+Tools used, with thanks: [NOTICE.md](NOTICE.md) (Hi3D, Claude, Three.js, Electron and more).
 
 ## Known limits
 
 - One monitor only (the primary one).
-- The mouth does not move: the model has no jaw bone.
+- The jaw is moved by code, not bones, so the mouth corners may look soft.
 - She floats above full-screen apps, so hide her before presenting or screen sharing.
 - Unsigned build, so macOS or Windows may warn on first launch.

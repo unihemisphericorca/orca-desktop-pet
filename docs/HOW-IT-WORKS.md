@@ -31,7 +31,9 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | How fast she turns | `TURN_RATE` |
 | Size | `targetPx` (appears twice) |
 | Rest duration | `rand(20, 60)` in `goRest` |
-| Colours of the pearl skin | `PEARL` |
+| Skin colours | `src/renderer/shaders.js` |
+| Number of particles, trail length | `PARTICLES`, `TRAIL` in `skins.js` |
+| Jaw hinge and angle | `MODELS` in `skins.js` |
 | Frame rate | `const fps =` |
 
 ## What changed in 1.2.0, and why
@@ -45,3 +47,13 @@ All in `src/renderer/app.js`. Save, then run `npm start` again.
 | Pearl toggle, shadow, card buttons | Each had a small code error |
 | 30 fps at rest, none while hidden | Less battery and fan use (not yet measured) |
 | `src/main` and `src/renderer` folders | Each half in its own place |
+
+## How the new models got in (1.3.0)
+
+1. **Pictures first.** Hi3D made four views of each design, checked before paying for 3D.
+2. **3D.** Hi3D turned the views into models of about 2 million triangles each.
+3. **Shrinking.** `tools/shrink_glb.py` merges nearby points, leaving about 96,000 and
+   134,000 triangles: `python3 tools/shrink_glb.py in.glb out.glb 240`
+4. **Jaw.** The models were made mouth-open. The shader picks the points below a line from
+   the hinge and rotates them up to close the mouth. No bones needed.
+5. **Skins.** All skins share `deform()` in `shaders.js`, so they swim identically.

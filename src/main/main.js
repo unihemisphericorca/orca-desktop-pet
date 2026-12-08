@@ -36,7 +36,27 @@ function dataDir() {
     || path.dirname(process.execPath);
 }
 const isMac = process.platform === 'darwin';
-let naturalSkin = true;      // remembered so a tray rebuild keeps the checkbox honest
+const SKIN_MENU = [
+  ['realistic', 'Realistic'],
+  ['skeleton', 'Skeleton'],
+  ['hologram', 'Hologram'],
+  ['particles', 'Particle hologram'],
+  ['wireframe', 'Wireframe hologram']
+];
+let skin = 'realistic';      // saved in settings.json so it survives a restart
+const settingsFile = () => path.join(dataDir(), 'settings.json');
+function loadSettings() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).skin;
+    if (SKIN_MENU.some(([id]) => id === saved)) skin = saved;
+  } catch (e) { /* first run */ }
+}
+function chooseSkin(id) {
+  skin = id;
+  if (win && !win.isDestroyed()) win.webContents.send('skin', id);
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin }, null, 2)); }
+  catch (e) { log('could not save settings', String(e)); }
+}
 let dragging = false;        // while true the window must keep receiving the mouse
 let clickThrough = true;
 let orcaRects = null;        // {x, y, w, h} in window CSS px, reported by the renderer
@@ -77,6 +97,7 @@ function createWindow() {
   win.setIgnoreMouseEvents(true, { forward: true });
 
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => win.webContents.send('skin', skin));
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => log('LOAD FAILED', code, desc, url));
   win.webContents.on('render-process-gone', (_e, d) => log('RENDER GONE', JSON.stringify(d)));
@@ -236,6 +257,7 @@ ipcMain.on('move-by', (_evt, dx, dy) => {
 
 app.whenReady().then(() => {
   if (isMac && app.dock) app.dock.hide();   // she lives in the menu bar, not the Dock
+  loadSettings();
   createWindow();
   startHitTesting();
 
@@ -255,13 +277,10 @@ app.whenReady().then(() => {
     function buildTrayMenu() {
       tray.setContextMenu(Menu.buildFromTemplate([
       {
-        label: 'Natural colours (uncheck for pearl skin)',
-        type: 'checkbox',
-        checked: naturalSkin,
-        click: (item) => {
-          naturalSkin = item.checked;
-          if (win && !win.isDestroyed()) win.webContents.send('natural-mode', item.checked);
-        }
+        label: 'Skin',
+        submenu: SKIN_MENU.map(([id, label]) => ({
+          label, type: 'radio', checked: id === skin, click: () => chooseSkin(id)
+        }))
       },
       {
         label: 'Hide orca (focus mode)',
@@ -310,7 +329,7 @@ app.whenReady().then(() => {
       { label: 'Disconnect Spotify', click: () => { if (spotify) spotify.disconnect(); if (rebuildTrayMenu) rebuildTrayMenu(); } },
       { type: 'separator' },
       {
-        label: 'Credits: Orca model by Lippanen (CC BY 4.0)',
+        label: 'Orca Desktop Pet by Rachel (unihemisphericorca)',
         enabled: false
       },
       { type: 'separator' },

@@ -5,8 +5,8 @@
 // visible arc, never a slide or a reverse. Speed drops while she turns, which is what makes
 // it read as swimming rather than sliding.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createSkins } from './skins.js';
 
 const canvas = document.getElementById('c');
 let W = window.innerWidth;
@@ -34,10 +34,12 @@ const rim = new THREE.DirectionalLight(0xbfe6ff, 1.5); rim.position.set(-1.4, 2.
 scene.add(new THREE.HemisphereLight(0xdcefff, 0x14232c, 1.2));
 
 const uniforms = {
-  uTime: { value: 0 }, uSwim: { value: 1.0 }, uJaw: { value: 0.0 }, uBend: { value: 0.0 },
-  uZMin: { value: -2.5 }, uZMax: { value: 2.5 }, uAmp: { value: 0.22 },
-  uPhase: { value: 0 }, uSwing: { value: 1 }
+  uTime: { value: 0 }, uSwim: { value: 1.0 }, uBend: { value: 0.0 },
+  uZMin: { value: -0.5 }, uZMax: { value: 0.5 }, uAmp: { value: 0.055 },
+  uPhase: { value: 0 }, uSwing: { value: 1 },
+  uJawOpen: { value: 0 }, uJawLine: { value: new THREE.Vector4() }, uJawShape: { value: new THREE.Vector2() }
 };
+const bodySize = new THREE.Vector3(0.38, 0.48, 1);
 
 const root = new THREE.Group();
 scene.add(root);
@@ -46,210 +48,35 @@ scene.add(root);
 let pivot = null;
 const headPoint = new THREE.Vector3();
 
-// ---------------------------------------------------------------- materials
-function patchSwim(m) {
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uSwim = uniforms.uSwim;
-    shader.uniforms.uJaw = uniforms.uJaw;
-    shader.uniforms.uBend = uniforms.uBend;
-    shader.uniforms.uZMin = uniforms.uZMin;
-    shader.uniforms.uZMax = uniforms.uZMax;
-    shader.uniforms.uAmp = uniforms.uAmp;
-    shader.uniforms.uPhase = uniforms.uPhase;
-    shader.uniforms.uSwing = uniforms.uSwing;
-    shader.uniforms.uPhase = uniforms.uPhase;
-    shader.uniforms.uSwing = uniforms.uSwing;
-
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        uniform float uTime; uniform float uSwim; uniform float uJaw; uniform float uBend;
-        uniform float uZMin; uniform float uZMax; uniform float uAmp;
-        uniform float uPhase; uniform float uSwing;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        {
-          float z = position.z;
-          float along = 1.0 - clamp((z - uZMin) / max(0.001, uZMax - uZMin), 0.0, 1.0);
-          float bodyLen = uZMax - uZMin;
-          float amp = pow(along, 3.0);
-          float k = 6.28318 / (bodyLen * 0.62);
-          float phase = uPhase;        // advanced at a rate set by her swim speed
-          transformed.y += sin(z * k + phase) * uAmp * uSwing * amp * uSwim;
-          transformed.y -= amp * 0.30 * (1.0 - cos(z * k + phase)) * uAmp * uSwing * uSwim * 0.5;
-          transformed.x += sin(z * k * 0.8 + phase) * 0.02 * bodyLen * amp * uSwim;
-          transformed.y += uBend * pow(along, 1.6) * 0.35;
-        }`);
-  };
-  m.needsUpdate = true;
-}
-
-// ---------------------------------------------------------------- Moonlit Pearl skin
-const PEARL = {
-  body: new THREE.Color(0x1B3048),      // midnight ocean blue
-  pearl: new THREE.Color(0xF1F7F7),     // pearl white belly + eye patches
-  fin: new THREE.Color(0x9FCEDB),       // ice blue fin edges
-  lavender: new THREE.Color(0xB9A9DF),  // iridescent highlight
-  seafoam: new THREE.Color(0xA8E9E8)    // rim glow
-};
-
-function makePearlMaterial(src) {
-  const m = new THREE.MeshPhysicalMaterial({
-    map: src.map || null,
-    normalMap: src.normalMap || null,
-    normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(0.8, 0.8),
-    roughness: 0.62,
-    metalness: 0.0,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.45,
-    iridescence: 0.42,
-    iridescenceIOR: 1.35,
-    iridescenceThicknessRange: [120, 420],
-    transmission: 0.05,                  // satin glass, still opaque enough to be an animal
-    thickness: 0.6,
-    attenuationColor: new THREE.Color(0x9FCEDB),
-    attenuationDistance: 1.4,
-    ior: 1.38,
-    envMapIntensity: 0.35,
-    side: THREE.FrontSide
-  });
-
-  // two-tone the markings: the asset's texture is a black/white mask, so the body colour and
-  // the pearl white are mixed by luminance instead of tinting everything blue.
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.uBody = { value: PEARL.body };
-    shader.uniforms.uPearl = { value: PEARL.pearl };
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform vec3 uBody; uniform vec3 uPearl;`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        {
-          vec3 src = texture2D(map, vMapUv).rgb;
-          float lum = dot(src, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb = mix(uBody, uPearl, smoothstep(0.58, 0.86, lum));
-        }`);
-
-    // re-use the swim/jaw vertex patch
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uSwim = uniforms.uSwim;
-    shader.uniforms.uJaw = uniforms.uJaw;
-    shader.uniforms.uBend = uniforms.uBend;
-    shader.uniforms.uZMin = uniforms.uZMin;
-    shader.uniforms.uZMax = uniforms.uZMax;
-    shader.uniforms.uAmp = uniforms.uAmp;
-    shader.uniforms.uPhase = uniforms.uPhase;
-    shader.uniforms.uSwing = uniforms.uSwing;
-    shader.uniforms.uPhase = uniforms.uPhase;
-    shader.uniforms.uSwing = uniforms.uSwing;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        uniform float uTime; uniform float uSwim; uniform float uJaw; uniform float uBend;
-        uniform float uZMin; uniform float uZMax; uniform float uAmp;
-        uniform float uPhase; uniform float uSwing;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        {
-          float z = position.z;
-          float along = 1.0 - clamp((z - uZMin) / max(0.001, uZMax - uZMin), 0.0, 1.0);
-          float bodyLen = uZMax - uZMin;
-          float amp = pow(along, 3.0);
-          float k = 6.28318 / (bodyLen * 0.62);
-          float phase = uPhase;        // advanced at a rate set by her swim speed
-          transformed.y += sin(z * k + phase) * uAmp * uSwing * amp * uSwim;
-          transformed.y -= amp * 0.30 * (1.0 - cos(z * k + phase)) * uAmp * uSwing * uSwim * 0.5;
-          transformed.y += uBend * pow(along, 1.6) * 0.35;
-        }`);
-  };
-  return m;
-}
-
-const loader = new GLTFLoader();
-loader.load('../../assets/orca-bought.glb', (gltf) => {
-  const inner = new THREE.Group();
-  inner.add(gltf.scene);
-  inner.updateMatrixWorld(true);
-
-  // bake orientation into the vertices: Y-up, length along Z, nose at -Z
-  gltf.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    o.geometry.applyMatrix4(o.matrixWorld);
-    o.position.set(0, 0, 0);
-    o.rotation.set(0, 0, 0);
-    o.scale.set(1, 1, 1);
-  });
-  gltf.scene.position.set(0, 0, 0);
-  gltf.scene.rotation.set(0, 0, 0);
-  gltf.scene.scale.set(1, 1, 1);
-
-  // This asset's axes are unknown, so find the body axis and rotate it onto Z.
-  let box = new THREE.Box3().setFromObject(inner);
-  let size = new THREE.Vector3();
-  box.getSize(size);
-  if (size.x > size.y && size.x > size.z) {
-    gltf.scene.traverse((o) => { if (o.isMesh) o.geometry.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2)); });
-  } else if (size.y > size.x && size.y > size.z) {
-    gltf.scene.traverse((o) => { if (o.isMesh) o.geometry.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2)); });
-  }
-  inner.updateMatrixWorld(true);
-  box = new THREE.Box3().setFromObject(inner);
-  const mid = new THREE.Vector3();
-  box.getSize(size); box.getCenter(mid);
-  console.log('BAKED_BBOX', size.x.toFixed(2), size.y.toFixed(2), size.z.toFixed(2));
-  uniforms.uZMin.value = mid.z - size.z / 2;
-  uniforms.uZMax.value = mid.z + size.z / 2;
-  uniforms.uAmp.value = size.z * 0.055;      // ~5.5% of body length at the flukes
-  inner.position.set(-mid.x, -mid.y, -mid.z);
-
-  pivot = new THREE.Group();
-  pivot.add(inner);
+// ---------------------------------------------------------------- model and skins
+function fitScale() {
   const camDist = camera.position.length();
   const visibleH = 2 * camDist * Math.tan((camera.fov * Math.PI / 180) / 2);
   const worldPerPx = (visibleH * camera.aspect) / W;
   const targetPx = Math.max(160, Math.min(380, W * 0.185));
-  pivot.scale.setScalar((targetPx * worldPerPx) / size.z);
-  window.__targetPx = targetPx;
-  HALF_LEN = targetPx / 2;
+  pivot.scale.setScalar((targetPx * worldPerPx) / window.__bodyLen);
+  return targetPx;
+}
+
+const skins = createSkins(scene, uniforms, (box) => {
+  box.getSize(bodySize);
+  window.__bodyLen = bodySize.z;
+  if (!pivot) {
+    pivot = new THREE.Group();
+    pivot.add(skins.group);
+    root.add(pivot);
+  }
+  box.getCenter(skins.group.position).negate();
+  HALF_LEN = fitScale() / 2;
   layoutCorners();
-  window.__bodyLen = size.z;
-  root.add(pivot);
-
-  gltf.scene.traverse((o) => {
-    if (!o.isMesh) return;
-    const src = o.material;
-    if (src.map) src.map.colorSpace = THREE.SRGBColorSpace;
-    if (src.normalMap) src.normalScale.set(0.85, 0.85);
-
-    // the shipped material stays available as the natural fallback
-    src.roughness = 0.9;
-    src.metalness = 0.0;
-    src.envMapIntensity = 0.06;
-    patchSwim(src);
-
-    const pearl = makePearlMaterial(src);
-    o.userData.naturalMat = src;
-    o.userData.pearlMat = pearl;
-    o.material = src;      // natural black-and-white orca by default
-    // pearl remains one tray click away
-  });
-
-  // report the on-screen size once, so the scale is tuned against pixels not guesses
-  setTimeout(() => {
-    const b = new THREE.Box3().setFromObject(pivot);
-    const pts = [];
-    for (let i = 0; i < 8; i++) {
-      const v = new THREE.Vector3(
-        i & 1 ? b.max.x : b.min.x,
-        i & 2 ? b.max.y : b.min.y,
-        i & 4 ? b.max.z : b.min.z
-      ).project(camera);
-      pts.push(v);
-    }
-    const xs = pts.map(p => (p.x * 0.5 + 0.5) * W);
-    const ys = pts.map(p => (-p.y * 0.5 + 0.5) * H);
-    console.log('SCREEN_SIZE', Math.round(Math.max(...xs) - Math.min(...xs)), 'x',
-                Math.round(Math.max(...ys) - Math.min(...ys)), 'px of', W, H);
-  }, 900);
   window.__orcaReady = true;
-}, undefined, (err) => { window.__orcaError = String(err); console.error(err); });
+});
+
+function setSkin(name) {
+  skins.set(name).catch((err) => { window.__orcaError = String(err); console.error('skin failed', String(err)); });
+}
+if (window.pet && window.pet.onSkin) window.pet.onSkin(setSkin);
+setSkin('realistic');
 
 // ---------------------------------------------------------------- motion model
 const now = () => performance.now() / 1000;
@@ -644,7 +471,7 @@ function frame() {
   uniforms.uPhase.value = swimPhase;
   uniforms.uSwing.value = 0.45 + 0.65 * speedRatio;
   uniforms.uSwim.value = spring(uniforms.uSwim.value, state.name === S.FACE ? 0.45 : 1, dt, 1.6);
-  uniforms.uJaw.value = pose.jaw;
+  uniforms.uJawOpen.value = clamp(pose.jaw * 3, 0, 1);
   uniforms.uBend.value = pose.bend;
 
   if (pivot) {
@@ -664,7 +491,7 @@ function frame() {
 
   // bubble follows the head, projected from 3D so it tracks her through turns
   if (pivot) {
-    headPoint.set(0, 0.42, -1.75);
+    headPoint.set(0, bodySize.y * 0.35, bodySize.z * 0.4);
     pivot.localToWorld(headPoint);
     proj.copy(headPoint).project(camera);
     const sx = (proj.x * 0.5 + 0.5) * W;
@@ -718,6 +545,7 @@ function frame() {
     }
   }
 
+  skins.update(t, pose.speed);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -734,7 +562,11 @@ function hitTest(cx, cy) {
   ndc.x = ((cx - rect.left) / rect.width) * 2 - 1;
   ndc.y = -((cy - rect.top) / rect.height) * 2 + 1;
   ray.setFromCamera(ndc, camera);
-  return ray.intersectObject(root, true).length > 0;
+  const body = skins.hitMesh();       // only the plain body: lines and dots have huge hit areas
+  if (!body) return false;
+  // between the skeleton's ribs there is nothing to hit, so its whole outline counts
+  if (skins.sparse()) return ray.ray.intersectsBox(new THREE.Box3().setFromObject(body));
+  return ray.intersectObject(body, false).length > 0;
 }
 
 let over = false;
@@ -828,12 +660,7 @@ function resizeToViewport() {
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
   if (pivot && window.__bodyLen) {
-    const camDist = camera.position.length();
-    const visibleH = 2 * camDist * Math.tan((camera.fov * Math.PI / 180) / 2);
-    const worldPerPx = (visibleH * camera.aspect) / W;
-    const targetPx = Math.max(160, Math.min(380, W * 0.185));
-    pivot.scale.setScalar((targetPx * worldPerPx) / window.__bodyLen);
-    HALF_LEN = targetPx / 2;
+    HALF_LEN = fitScale() / 2;
   }
   layoutCorners();
   state.home = null;          // an old drop point may be off the new screen
@@ -937,20 +764,6 @@ document.querySelectorAll('.controls button').forEach((b) => {
   b.addEventListener('pointerdown', (e) => e.stopPropagation());
 });
 
-// ---------------------------------------------------------------- pearl / natural swap
-let naturalSkin = true;
-
-function setNatural(on) {
-  naturalSkin = on;
-  if (!pivot) return;
-  pivot.traverse((o) => {
-    if (!o.isMesh || !o.userData.pearlMat) return;
-    o.material = on ? o.userData.naturalMat : o.userData.pearlMat;
-  });
-}
-
-if (window.pet && window.pet.onNatural) window.pet.onNatural(setNatural);
-
 // ---------------------------------------------------------------- test hooks
 window.__orca = {
   state: () => ({ name: state.name, pose: { ...pose }, aim: { ...aim }, jaw: pose.jaw }),
@@ -984,7 +797,7 @@ window.__orca = {
     return out;
   },
   freeze: (v) => { frozen = v; },
-  hold, release, nextTrick, setNatural,
+  hold, release, nextTrick, setSkin,
   showCard: (on) => bubble.classList.toggle('show', on !== false), trickName: () => TRICKS[(trickIndex - 1 + TRICKS.length) % TRICKS.length].name,
   isHeld: () => held,
   setHeading: (v) => { pose.heading = v; },

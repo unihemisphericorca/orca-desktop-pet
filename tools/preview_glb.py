@@ -1,6 +1,6 @@
 """Quick look at an imported GLB: import, frame it, render side / three-quarter / front.
 
-    blender -b -P tools/preview_glb.py -- --src assets/orca-bought.glb --prefix D:/repos/orca-pet/bought
+    blender -b -P tools/preview_glb.py -- --src assets/orca-realistic.glb --prefix preview
 """
 import argparse
 import math

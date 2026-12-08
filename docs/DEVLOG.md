@@ -1,5 +1,20 @@
 # Development log
 
+## 2026-12-09, version 1.3.0
+
+**Done**
+- Two new models (realistic orca, skeleton); old Sketchfab model removed
+- Five skins with a menu, remembered between starts; jaw opens when clicked
+- Models shrunk from ~2 million triangles each with `tools/shrink_glb.py`
+- Card now sits above the head, not the tail
+- Licence requiring credit, and a thanks list
+
+**Tested:** shaders compile and link in a browser; shrunk models and closed jaws checked in
+test renders. **Not tested:** the app itself has not been run.
+
+**Pending:** first real run, performance measurements, Electron upgrade, appearance sliders,
+multiple monitors, full-screen detection.
+
 ## 2026-12-09, version 1.2.0
 
 **Done (syntax-checked only, not yet run)**

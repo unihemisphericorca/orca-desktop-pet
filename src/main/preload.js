@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('pet', {
-  onNatural: (cb) => ipcRenderer.on('natural-mode', (_e, on) => cb(on)),
+  onSkin: (cb) => ipcRenderer.on('skin', (_e, name) => cb(name)),
   reportRect: (r) => ipcRenderer.send('orca-rect', r),
   hitTest: (overOrca) => ipcRenderer.send('hit-test', overOrca),
   releaseFocus: () => ipcRenderer.send('release-focus'),
