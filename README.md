@@ -1,4 +1,4 @@
-# Orca Desktop Pet 🐋
+# Orca Desktop Pet 🫍
 
 > This orca was a desktop pet built for fun, because of my love for orcas.
 
