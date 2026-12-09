@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>What she will see</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' file:">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.45 -apple-system, system-ui, sans-serif; color: #e8f6fb; background: #0b2233; }
+  #wrap { display: flex; flex-direction: column; height: 100%; padding: 16px 18px; gap: 10px; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+  .sub { color: #9fc4d2; font-size: 12px; }
+  .row { display: flex; gap: 12px; flex: 1; min-height: 0; }
+  .col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  #shot { flex: 0 0 38%; }
+  #shot img { width: 100%; border-radius: 8px; border: 1px solid #1d4256; background: #051520; object-fit: contain; max-height: 100%; }
+  #words { flex: 1; }
+  textarea { flex: 1; width: 100%; resize: none; border-radius: 8px; border: 1px solid #1d4256; background: #051520; color: #e8f6fb; padding: 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; outline: none; }
+  textarea:focus, input:focus { border-color: #5fd4f0; }
+  input { width: 100%; border-radius: 8px; border: 1px solid #1d4256; background: #051520; color: #e8f6fb; padding: 8px 10px; font: 13px -apple-system, system-ui, sans-serif; outline: none; }
+  .badge { color: #ffd98a; font-size: 12px; }
+  .buttons { display: flex; justify-content: flex-end; gap: 10px; }
+  button { border: 0; border-radius: 8px; padding: 8px 16px; font: 600 13px -apple-system, system-ui, sans-serif; cursor: pointer; }
+  #send { background: #5fd4f0; color: #04202c; }
+  #cancel { background: #16384c; color: #cfe9f2; }
+  label { color: #9fc4d2; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>This is everything she will receive</h1>
+  <div class="sub" id="src"></div>
+  <div class="row">
+    <div class="col" id="shot"><label>What was on screen (the picture itself is not sent)</label><img id="img" alt=""></div>
+    <div class="col" id="words"><label>The words she would read. You can edit or delete anything.</label><textarea id="text" spellcheck="false"></textarea><div class="badge" id="note"></div></div>
+  </div>
+  <div class="col"><label for="q">What would you like from her?</label><input id="q" maxlength="200"></div>
+  <div class="buttons"><button id="cancel">Don't send</button><button id="send">Send to her</button></div>
+</div>
+<script src="look.js"></script>
+</body>
+</html>

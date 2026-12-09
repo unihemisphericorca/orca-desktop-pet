@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-10, version 1.18.0
+
+- Looking at your screen, only when you ask: Control + Option + L (this window) or the menu (this window, or the whole screen)
+- One picture is taken, the words are read on your Mac with macOS's own text reader (nothing installed), the picture is deleted, and a window shows exactly what she would receive. You can edit it. Only the words you approve are sent; the picture never is
+- Skipped: password managers, private/incognito windows, sign-in and payment pages. Whole-screen looks are refused if a password manager or private window is open. Passwords, keys, card numbers and similar are replaced with [hidden]
+- Fix found in testing: the text reader crashed on every real screen (wrong call arguments)
+- Signed builds: `tools/make-signing-cert.sh` makes a local certificate, then `npm run app:mac:signed`. macOS then keeps the screen and microphone permissions across rebuilds
+
 ## 2026-12-09, version 1.17.0
 
 - Her voice: she speaks her replies aloud (KittenTTS, voice 1) and her mouth moves with the sound. Menu: Speak her replies

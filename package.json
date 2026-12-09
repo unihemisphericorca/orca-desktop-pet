@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
@@ -8,11 +8,12 @@
     "bundle": "esbuild src/renderer/app.js --bundle --format=iife --minify --outfile=src/renderer/bundle.js",
     "dist:win": "npm run verify && electron-builder --win portable",
     "dist:mac": "npm run verify && electron-builder --mac",
-    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/voice/voice.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
+    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/look-preload.js && node --check src/main/screen/look.js && node --check src/main/voice/voice.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
     "voice:install": "node tools/install-voice.js",
     "engine": "node node_modules/electron/install.js",
     "prestart": "npm run engine && npm run bundle",
-    "app:mac": "npm run engine && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist -c.mac.identity=null"
+    "app:mac": "npm run engine && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist -c.mac.identity=null",
+    "app:mac:signed": "npm run engine && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist"
   },
   "author": "Rachel (https://github.com/unihemisphericorca)",
   "license": "SEE LICENSE IN LICENSE",
@@ -30,6 +31,8 @@
       "src/renderer/bundle.js",
       "src/renderer/chat.html",
       "src/renderer/chat.js",
+      "src/renderer/look.html",
+      "src/renderer/look.js",
       "assets/**",
       "!assets/source/**",
       "LICENSE",
@@ -59,6 +62,7 @@
       "icon": "assets/icon-mac.png",
       "extendInfo": {
         "LSUIElement": true,
+        "NSScreenCaptureUsageDescription": "Orca looks at one window or your screen only when you ask her to. The picture is read on your Mac, then deleted.",
         "NSMicrophoneUsageDescription": "Orca listens only while you ask her to, so you can talk to her. The sound is never saved."
       }
     },

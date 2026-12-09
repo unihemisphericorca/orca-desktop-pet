@@ -59,8 +59,8 @@ class OrcaChat {
   }
 
   // One message in, one reply out: { ok, mood, text } or { ok: false, reason }.
-  async send(message) {
-    const text = String(message || '').trim().slice(0, MAX_SENT);
+  async send(message, max = MAX_SENT) {
+    const text = String(message || '').trim().slice(0, Math.min(max, 4500));
     if (!text) return { ok: false, reason: 'empty' };
     const key = this.loadKey();
     if (!key) return { ok: false, reason: 'nokey' };

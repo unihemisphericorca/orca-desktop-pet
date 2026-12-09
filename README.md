@@ -26,6 +26,18 @@ She can speak her replies and listen to you. Everything runs on your Mac; nothin
 
 The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.
 
+## Letting her look at your screen
+
+Only when you ask. Press **Control + Option + L** to show her the window you were just using, or use the menu (**Look at this window…** or **Look at my whole screen…**).
+
+1. macOS asks once for Screen Recording. Allow it.
+2. A window shows the picture and the words she read. Anything that looks like a password, key or card number is replaced with `[hidden]`. Edit or delete anything, and change your question.
+3. Press **Send to her**. Only that text is sent, never the picture, and nothing is kept.
+
+She refuses password managers, private windows, and sign-in or payment pages.
+
+**Keeping permissions between rebuilds:** an unsigned app looks like a new app to macOS after every build, so it asks again. Run `bash tools/make-signing-cert.sh` once (makes a certificate only your Mac trusts), then build with `CSC_NAME="Orca Pet Local" npm run app:mac:signed`.
+
 ## Skins
 
 Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is remembered.

@@ -526,7 +526,13 @@ function stopMic() {
 const VOICE_PROBLEMS = {
   notinstalled: ["My voice isn't installed yet. Use Install her voice in my menu.", 'shy'],
   nomic: ["I can't use the microphone. Allow it in System Settings, Privacy and Security, Microphone.", 'sad'],
-  nospeech: ["I didn't hear anything. Try again?", 'sleepy']
+  nospeech: ["I didn't hear anything. Try again?", 'sleepy'],
+  'look-nowindow': ["I can't find a window to look at.", 'sleepy'],
+  'look-guarded': ["That one is private, so I'm not looking.", 'shy'],
+  'look-guarded-screen': ["Something private is open, so I won't look at the whole screen. Try just one window?", 'shy'],
+  'look-nopermission': ["I need Screen Recording allowed for me in System Settings, Privacy and Security.", 'sad'],
+  'look-ocrfailed': ["I couldn't read that one.", 'sad'],
+  'look-failed': ["I couldn't look just now.", 'sad']
 };
 if (window.pet && window.pet.voice) {
   let endTimer = null;
