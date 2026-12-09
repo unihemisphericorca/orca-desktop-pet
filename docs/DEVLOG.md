@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-09, version 1.14.1
+
+- Echo field rings are softer: wavering, tapered ribbons with a soft bloom that spread slowly and irregularly, instead of crisp even arcs. The caption style is unchanged
+
 ## 2026-12-09, version 1.14.0
 
 - The echo field: how her words will look. Thin rings of light spread from her head like sound underwater, with the words hanging inside them. No bubble, border or tail

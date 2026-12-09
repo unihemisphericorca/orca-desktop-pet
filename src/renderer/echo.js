@@ -58,13 +58,13 @@ export function createEcho(root) {
     const reach = 330 * mood.reach * (strong ? 1 : 0.82);
     rings.push({
       born: clock,
-      life: rand(3.0, 3.8) / Math.max(0.6, mood.rate * 0.6 + 0.4),
+      life: rand(4.0, 5.2) / Math.max(0.6, mood.rate * 0.6 + 0.4),
       reach,
       squash: rand(0.62, 0.74),
       tilt: rand(-0.06, 0.06),
       // each ring is a few separate arcs, so it reads as a handful of curved lines and not one clean circle
-      arcs: Array.from({ length: 4 + Math.floor(Math.random() * 3) }, () => ({
-        a: rand(0, TAU), len: rand(0.7, 1.7), alpha: rand(0.35, 1.0), width: rand(0.9, 1.7)
+      arcs: Array.from({ length: 3 + Math.floor(Math.random() * 3) }, () => ({
+        a: rand(0, TAU), len: rand(1.1, 2.4), alpha: rand(0.4, 1.0), width: rand(0.9, 1.7)
       }))
     });
   }
@@ -82,31 +82,57 @@ export function createEcho(root) {
 
   function hsl(h, s, l, a) { return `hsla(${h},${s}%,${l}%,${a})`; }
 
+  // One arc of a ring as a soft, wavering ribbon. The path wobbles with slow waves so it never
+  // looks like a drawn circle, and the stroke fades to nothing at both ends so it has no hard cut.
+  function ribbon(ring, arc, k, r, u, dx, dy, widths, rgb, alpha) {
+    const start = arc.a + u * 0.7 * (k % 2 ? 1 : -1);
+    const len = arc.len * (0.85 + 0.15 * Math.sin(clock * 0.8 + arc.a));
+    const squash = ring.squash + 0.035 * Math.sin(clock * 0.9 + ring.born * 3);
+    const n = 14;
+    const pts = [];
+    for (let j = 0; j <= n; j++) {
+      const ang = start + (len * j) / n;
+      const wob = 1 + 0.05 * Math.sin(ang * 3 + clock * 0.7 + arc.a) + 0.028 * Math.sin(ang * 5 - clock * 1.05 + ring.born);
+      const x = Math.cos(ang) * r * wob;
+      const y = Math.sin(ang) * r * squash * wob;
+      pts.push([dx + x * Math.cos(ring.tilt) - y * Math.sin(ring.tilt), dy + x * Math.sin(ring.tilt) + y * Math.cos(ring.tilt)]);
+    }
+    const g = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[n][0], pts[n][1]);
+    g.addColorStop(0, hsl(rgb[0], rgb[1], rgb[2], 0));
+    g.addColorStop(0.3, hsl(rgb[0], rgb[1], rgb[2], alpha.toFixed(3)));
+    g.addColorStop(0.7, hsl(rgb[0], rgb[1], rgb[2], alpha.toFixed(3)));
+    g.addColorStop(1, hsl(rgb[0], rgb[1], rgb[2], 0));
+    ctx.strokeStyle = g;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [w, f] of widths) {
+      ctx.globalAlpha = f;
+      ctx.lineWidth = w * (0.85 + 0.3 * Math.sin(clock * 1.3 + arc.a * 2));    // the ribbon swells and thins
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let j = 1; j < n; j++) {                                           // smooth through midpoints
+        const mx = (pts[j][0] + pts[j + 1][0]) / 2, my = (pts[j][1] + pts[j + 1][1]) / 2;
+        ctx.quadraticCurveTo(pts[j][0], pts[j][1], mx, my);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawRing(ring, k) {
     const u = (clock - ring.born) / ring.life;
     if (u < 0 || u >= 1) return;
-    const ease = 1 - Math.pow(1 - u, 2.2);               // fast out, slow at the edge: sound slowing in water
-    const r = 24 + ease * ring.reach;
-    const env = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 1.3) * (1 - u * 0.2);
+    const ease = 1 - Math.pow(1 - u, 2.6);               // fast out, then slowly spreading: sound slowing in water
+    const r = 22 + ease * ring.reach;
+    const env = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.1)), 1.1) * (1 - u * 0.15);
     const gl = mood.glow;
-    // three passes, nudged apart a hair: cyan body, icy core, and a pearl fringe like light bending in water
-    const passes = [
-      { dx: 0, dy: 0, h: mood.hue, s: 95, l: 62, a: 0.62 * env * gl, wide: 4.2 },
-      { dx: 0, dy: 0, h: mood.hue + 14, s: 80, l: 90, a: 0.78 * env * gl, wide: 1 },
-      { dx: 1.8 * (r / 300), dy: -1.2 * (r / 300), h: mood.warm ? 38 : 285, s: 70, l: 86, a: 0.26 * env * mood.pearl, wide: 1 }
-    ];
-    for (const p of passes) {
-      ctx.lineCap = 'round';
-      for (const arc of ring.arcs) {
-        ctx.beginPath();
-        // arcs breathe a little: they drift round the ring and swell
-        const start = arc.a + u * 0.5 * (k % 2 ? 1 : -1);
-        const len = arc.len * (0.85 + 0.15 * Math.sin(clock * 0.9 + arc.a));
-        ctx.ellipse(p.dx, p.dy, r, r * ring.squash, ring.tilt, start, start + len);
-        ctx.strokeStyle = hsl(p.h, p.s, p.l, (p.a * arc.alpha).toFixed(3));
-        ctx.lineWidth = arc.width * p.wide;
-        ctx.stroke();
-      }
+    const fr = r / 300;
+    // each ribbon is laid down as soft layers: a wide faint bloom, a mid glow, a thin bright core
+    const soft = [[14, 0.10], [7, 0.20], [2.2, 0.55]];
+    for (const arc of ring.arcs) {
+      ribbon(ring, arc, k, r, u, 0, 0, soft, [mood.hue, 95, 64], 0.55 * env * gl * arc.alpha);
+      ribbon(ring, arc, k, r, u, 0, 0, [[3, 0.7]], [mood.hue + 14, 80, 92], 0.6 * env * gl * arc.alpha);
+      // a pearl fringe, nudged aside, like light bending in water
+      ribbon(ring, arc, k, r, u, 2.4 * fr, -1.6 * fr, [[5, 0.35], [1.6, 0.6]], [mood.warm ? 38 : 285, 70, 88], 0.4 * env * mood.pearl);
     }
     if (Math.random() < 0.05 + 0.04 * mood.rate) spawnMote(ring);
   }
@@ -244,10 +270,10 @@ export function createEcho(root) {
     if (speaking) {
       if (burst > 0) {
         burstIn -= dt;
-        if (burstIn <= 0) { sendRing(burst === 3); burst--; burstIn = 0.2; }
+        if (burstIn <= 0) { sendRing(burst === 3); burst--; burstIn = rand(0.28, 0.55); }
       } else {
         pulseIn -= dt;
-        if (pulseIn <= 0) { burst = 2; burstIn = 0; pulseIn = rand(0.9, 1.5) / mood.rate; }
+        if (pulseIn <= 0) { burst = 2; burstIn = 0; pulseIn = rand(1.3, 2.4) / mood.rate; }
       }
       if (clock - sayAt > speakFor) dissolve();
     }
