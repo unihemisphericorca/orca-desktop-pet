@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-09, version 1.16.0
+
+- Talk to her: Control + Option + T (or the menu, Talk to her) opens a small line next to her. Type, press Enter, and her answer comes back through the echo field, with her mood
+- She is connected to her own chat-only Hermes on this Mac (127.0.0.1 only). Menu, Connect her mind: pick the .env.orca file once. The key is kept encrypted by macOS and never stored as plain text
+- What you type and what she says is not written to the log, and not saved. She follows the conversation only while the app is open
+- While she thinks, a few quiet rings appear. If she can't be reached she says so in her own words
+
 ## 2026-12-09, version 1.15.1
 
 - Beat bars on the music card: a row of lit bars that bounce while a song plays and settle when paused. They are decoration, not the real audio (Spotify does not share it). The fish on the progress line stays

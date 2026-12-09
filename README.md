@@ -12,6 +12,10 @@ when you click her.
 > menu actions, reminders, focus timer and screen crossing run without errors, and the built Mac app starts.
 > Not tested: a real full-length focus session, open at login, Windows, other Macs, and long running.
 
+## Talking to her
+
+Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
+
 ## Skins
 
 Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is remembered.

@@ -440,6 +440,27 @@ function previewEcho() {
   echo.say(text, mood);
 }
 
+// ---------------------------------------------------------------- her answers
+// What she says back after you talk to her (Ctrl+Option+T). It all comes through the echo field.
+const CHAT_PROBLEMS = {
+  nokey: ["I'm not connected to my mind yet. Use Connect her mind in my menu.", 'shy'],
+  badkey: ["My key doesn't fit anymore. Use Connect her mind again.", 'sad'],
+  offline: ["I can't reach my thoughts. Is my little Hermes box running?", 'sad'],
+  slow: ['My thoughts are taking too long. Try again in a moment?', 'sleepy'],
+  error: ['Something went wrong in my head. Try once more?', 'sad']
+};
+if (window.pet && window.pet.onChatThinking) {
+  // while she thinks: a few quiet rings, no words
+  window.pet.onChatThinking(() => echo.ambient(true, 'curious'));
+  window.pet.onChatReply((r) => {
+    if (r && r.ok) echo.say(r.text, r.mood);
+    else {
+      const [text, mood] = CHAT_PROBLEMS[r && r.reason] || CHAT_PROBLEMS.error;
+      echo.say(text, mood);
+    }
+  });
+}
+
 // everything the menu can ask for
 function perform(name) {
   if (name === 'echoPreview') return previewEcho();       // only shows the look; she keeps swimming

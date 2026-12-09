@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Say something</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' file:">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100vw; height: 100vh; background: transparent; overflow: hidden; }
+  /* where you speak to her: no box, just words and a thin line of light, like her own echo field */
+  #wrap { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 28px; }
+  #t {
+    width: 100%; background: transparent; border: 0; outline: 0; text-align: center;
+    font: 400 21px/1.5 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; letter-spacing: .02em;
+    color: hsl(192 100% 97%); caret-color: hsl(192 100% 75%);
+    text-shadow: 0 0 2px rgba(0, 28, 64, .95), 0 0 5px rgba(0, 28, 64, .8), 0 0 11px rgba(0, 44, 96, .62), 0 0 22px hsla(192, 100%, 62%, .55);
+  }
+  #t::placeholder { color: hsla(192, 100%, 92%, .6); }
+  .line {
+    height: 2px; margin-top: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, rgba(120, 225, 255, 0), rgba(215, 252, 255, .95) 30%, rgba(215, 252, 255, .95) 70%, rgba(120, 225, 255, 0));
+    box-shadow: 0 0 8px rgba(110, 225, 255, .8), 0 0 1.5px rgba(0, 28, 64, 1);
+    animation: glow 3.6s ease-in-out infinite;
+  }
+  @keyframes glow { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
+  .hint { margin-top: 7px; text-align: center; font: 11px -apple-system, system-ui, sans-serif; letter-spacing: .08em;
+          color: hsla(192, 100%, 94%, .75); text-shadow: 0 0 3px rgba(0, 28, 64, 1), 0 0 7px rgba(0, 28, 64, .8); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <input id="t" maxlength="600" autocomplete="off" spellcheck="false" placeholder="say something to her…">
+  <div class="line"></div>
+  <div class="hint">Enter to send &nbsp;·&nbsp; Esc to close</div>
+</div>
+<script src="chat.js"></script>
+</body>
+</html>

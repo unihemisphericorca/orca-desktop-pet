@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('pet', {
   onPointer: (cb) => ipcRenderer.on('pointer', (_e, at) => cb(at)),
   onMoods: (cb) => ipcRenderer.on('moods', (_e, on) => cb(on)),
   onPerf: (cb) => ipcRenderer.on('perf', (_e, name) => cb(name)),
+  onChatThinking: (cb) => ipcRenderer.on('chat-thinking', () => cb()),
+  onChatReply: (cb) => ipcRenderer.on('chat-reply', (_e, reply) => cb(reply)),
   onPaused: (cb) => ipcRenderer.on('paused', (_e, on) => cb(on)),
   spotify: {
     connect: () => ipcRenderer.invoke('spotify-connect'),

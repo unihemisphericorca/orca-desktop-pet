@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog, globalShortcut, powerMonitor } = require('electron');
 const { Spotify } = require('./spotify');
+const { OrcaChat } = require('./orca-chat');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
@@ -28,6 +29,7 @@ function trimLog() {
 let win = null;
 let tray = null;
 let spotify = null;
+let chat = null;
 let rebuildTrayMenu = null;   // rebuilt so the Spotify label reflects the current state
 
 // Portable builds unpack to a temp dir, so config and tokens live next to the .exe
@@ -398,6 +400,82 @@ function startHitTesting() {
 // click-through mid-drag and never see the mouse button come up.
 ipcMain.on('dragging', (_evt, on) => { dragging = !!on; });
 
+// ---------------------------------------------------------------- talking to her
+// Ctrl+Option+T (or the menu) opens a small "say something" line next to her. What you type goes to her
+// own chat-only Hermes on this Mac (see orca-chat.js); her answer comes back through her echo field.
+const CHAT_KEYS = 'Control+Alt+T';
+let chatWin = null;
+
+function chatSay(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }
+
+function showChat() {
+  if (!chat || !win || win.isDestroyed() || hidden) return;
+  if (!chat.hasKey()) { connectMind(true); return; }
+  const b = win.getBounds();
+  const body = orcaRects && orcaRects.body;
+  const W = 540, H = 92;
+  const here = screen.getDisplayNearestPoint({ x: b.x + (body ? body.x + body.w / 2 : b.width / 2), y: b.y + (body ? body.y : b.height / 2) }).workArea;
+  let x = b.x + (body ? body.x + body.w / 2 : b.width / 2) - W / 2;
+  let y = b.y + (body ? body.y + body.h + 18 : b.height * 0.75);
+  if (y + H > here.y + here.height - 8) y = b.y + (body ? body.y : b.height / 2) - H - 18;     // no room below: go above her
+  x = Math.max(here.x + 8, Math.min(here.x + here.width - W - 8, x));
+  y = Math.max(here.y + 8, Math.min(here.y + here.height - H - 8, y));
+  if (!chatWin || chatWin.isDestroyed()) {
+    chatWin = new BrowserWindow({
+      width: W, height: H, x: Math.round(x), y: Math.round(y), show: false,
+      transparent: true, frame: false, hasShadow: false, resizable: false, skipTaskbar: true, alwaysOnTop: true,
+      webPreferences: { preload: path.join(__dirname, 'chat-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    chatWin.setAlwaysOnTop(true, 'screen-saver');
+    chatWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: isMac });
+    chatWin.loadFile(path.join(__dirname, '..', 'renderer', 'chat.html'));
+    chatWin.on('blur', () => { if (chatWin && !chatWin.isDestroyed()) chatWin.hide(); });
+    chatWin.on('closed', () => { chatWin = null; });
+    chatWin.webContents.once('did-finish-load', () => { chatWin.show(); chatWin.focus(); chatWin.webContents.send('chat-show'); });
+    return;
+  }
+  chatWin.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
+  if (isMac) app.focus({ steal: true });
+  chatWin.show(); chatWin.focus();
+  chatWin.webContents.send('chat-show');
+}
+
+ipcMain.on('chat-close', (e) => { if (chatWin && !chatWin.isDestroyed() && e.sender === chatWin.webContents) chatWin.hide(); });
+ipcMain.on('chat-submit', async (e, text) => {
+  if (!chatWin || chatWin.isDestroyed() || e.sender !== chatWin.webContents || !chat) return;   // only our own line may send
+  chatWin.hide();
+  chatSay('chat-thinking', true);
+  const reply = await chat.send(text);
+  chatSay('chat-reply', reply);
+});
+
+// Pick the key file for her chat-only Hermes (her .env.orca). It is read once and kept encrypted by macOS.
+async function connectMind(fromTalk) {
+  if (!chat) return;
+  const first = await dialog.showMessageBox({
+    type: 'info', buttons: ['Choose key file…', 'Not now'], defaultId: 0, cancelId: 1,
+    title: 'Connect her mind',
+    message: fromTalk ? 'She is not connected to her mind yet.' : 'Connect her to her own Hermes.',
+    detail: 'Choose the file .env.orca in your Hermes folder. Orca reads only the API_SERVER_KEY line, keeps it ' +
+            'encrypted by macOS, and only ever talks to 127.0.0.1 on this Mac. macOS may ask once to let Orca use its ' +
+            'saved key: choose Allow.'
+  });
+  if (first.response !== 0) return;
+  const pick = await dialog.showOpenDialog({
+    title: 'Choose .env.orca', properties: ['openFile', 'showHiddenFiles'],
+    defaultPath: path.join(app.getPath('home'), 'Documents', 'Hermes')
+  });
+  if (pick.canceled || !pick.filePaths[0]) return;
+  const r = chat.saveKeyFromFile(pick.filePaths[0]);
+  const why = {
+    unreadable: 'That file could not be read.',
+    nokeyinfile: 'No API_SERVER_KEY line was found in that file.',
+    noencryption: 'macOS encryption is not available, so the key was not saved (it is never stored as plain text).'
+  };
+  if (r.ok) chatSay('chat-reply', { ok: true, mood: 'happy', text: 'Connected! Say something to me with Ctrl+Option+T.' });
+  else dialog.showMessageBox({ type: 'error', title: 'Could not connect', message: why[r.reason] || 'Something went wrong.' });
+}
+
 ipcMain.on('show-menu', () => { if (trayMenu && win && !win.isDestroyed()) trayMenu.popup({ window: win }); });
 
 ipcMain.on('release-focus', () => { if (win && !win.isDestroyed()) win.blur(); });
@@ -425,6 +503,9 @@ app.whenReady().then(() => {
   watchForReturn();
   startClocks();
   if (!globalShortcut.register(HIDE_KEYS, () => setHidden(!hidden))) log('hide shortcut is taken by another app');
+
+  chat = new OrcaChat(dataDir(), log);
+  if (!globalShortcut.register(CHAT_KEYS, showChat)) log('talk shortcut is taken by another app');
 
   spotify = new Spotify(dataDir(), log);
   spotify.onUpdate = (data) => {
@@ -492,6 +573,8 @@ app.whenReady().then(() => {
           label, type: 'radio', checked: id === perf, click: () => choosePerf(id)
         }))
       },
+      { label: 'Talk to her…', accelerator: CHAT_KEYS, click: showChat },
+      { label: chat && chat.hasKey() ? 'Reconnect her mind…' : 'Connect her mind…', click: () => connectMind(false) },
       { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
       { type: 'separator' },
       {
