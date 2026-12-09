@@ -61,7 +61,7 @@ const ACTION_MENU = [
     ['backflip', 'Backflip'], ['frontflip', 'Frontflip'], ['breach', 'Breach'], ['tailslap', 'Tail slap'],
     ['stalk', 'Spyhop and stare'], ['bellyup', 'Belly-up'], ['dance', 'Dance']]],
   ['Expressions', [['hello', 'Say hello'], ['greet', 'Greet (nod)'], ['happy', 'Happy'], ['shy', 'Shy'],
-    ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk']]],
+    ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk'], ['echoPreview', 'Echo message (preview)']]],
   ['Rest', [['corner', 'Rest in a corner'], ['float', 'Float'], ['nap', 'Nap (half-brain sleep)'],
     ['stretch', 'Stretch'], ['wake', 'Wake up']]]
 ];

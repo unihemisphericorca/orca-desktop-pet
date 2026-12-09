@@ -31,7 +31,7 @@ She also swims into the distance and back, and tips her nose up or down as she c
 
 ## Orca actions
 
-Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest.
+Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest. Expressions also has **Echo message (preview)**, which shows how her words will look: rings of light like sound underwater, with the words floating inside. Nothing speaks through it yet.
 
 | Action | What real orcas are doing |
 | --- | --- |

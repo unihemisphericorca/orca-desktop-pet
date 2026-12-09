@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-09, version 1.14.0
+
+- The echo field: how her words will look. Thin rings of light spread from her head like sound underwater, with the words hanging inside them. No bubble, border or tail
+- Look only: nothing speaks through it yet. Right-click her, Expressions, Echo message (preview) to see it
+- Added sherpa-onnx-node for the coming voice (not used yet)
+
 ## 2026-12-09, version 1.13.0
 
 - Glass skin

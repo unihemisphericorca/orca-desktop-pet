@@ -138,6 +138,40 @@
   .controls button:hover { opacity: 1; }
   #bubble:not(.show) .controls button { pointer-events: none; }
 
+
+  /* ---------------------------------------------------------------- echo field
+     How her words appear: rings of light spreading from her head, words hanging inside them.
+     No panel, no border, no tail. The look lives in echo.js (rings, motes) and here (words). */
+  #echo {
+    position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4;
+    pointer-events: none; display: none; opacity: 0; transition: opacity .7s ease;
+    --hue: 192; --glow: 1;
+  }
+  #echo.on { opacity: 1; }
+  #echo canvas { inset: auto; left: -550px; top: -380px; width: 1100px; height: 760px; z-index: auto; }
+  .echo-text {
+    position: absolute; width: 480px; text-align: center; isolation: isolate;
+    font: 400 21px/1.5 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    letter-spacing: .02em; color: hsl(var(--hue) 100% 97%);
+    /* a tight deep-water halo hugging each letter keeps it readable on white desktops and is invisible on dark ones;
+       the cyan bloom outside it is the glow. No box, no pool, nothing that reads as a panel. */
+    text-shadow:
+      0 0 2px rgba(0, 28, 64, .95),
+      0 0 5px rgba(0, 28, 64, .8),
+      0 0 11px rgba(0, 44, 96, .62),
+      0 0 22px hsla(var(--hue), 100%, 62%, .55);
+  }
+  .echo-text .w {
+    display: inline-block; opacity: 0; filter: blur(9px); transform: translateY(10px) scale(.94);
+    animation: echoIn 1s cubic-bezier(.2, .7, .2, 1) var(--d) forwards;
+  }
+  .echo-text .w i { display: inline-block; font-style: normal; animation: echoBob 4.6s ease-in-out infinite; }
+  .echo-text.out .w { animation: echoOut 1s ease-in var(--o) forwards; }
+  @keyframes echoIn  { to { opacity: 1; filter: blur(0); transform: none; } }
+  @keyframes echoOut { from { opacity: 1; filter: blur(0); transform: none; }
+                       to   { opacity: 0; filter: blur(10px); transform: translateY(-12px) scale(1.06); } }
+  @keyframes echoBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
   /* what she is thinking about when she reminds you */
   #thought {
     position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none;
@@ -160,6 +194,8 @@
   <div id="shadow"></div>
   
   <canvas id="c"></canvas>
+
+  <div id="echo" aria-live="polite"><canvas></canvas><div class="echo-text"></div></div>
 
   <div id="thought" aria-live="polite"><span class="icon"></span><span class="words"></span></div>
 

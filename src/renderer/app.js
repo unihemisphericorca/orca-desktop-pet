@@ -9,6 +9,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createSkins } from './skins.js';
 import { createFx } from './fx.js';
 import { ACTIONS } from './actions.js';
+import { createEcho } from './echo.js';
 
 const canvas = document.getElementById('c');
 let W = window.innerWidth;
@@ -181,6 +182,7 @@ function mood() {
 // ---------------------------------------------------------------- focus timer and reminders
 const THOUGHTS = [['\u{1F4A7}', 'Drink some water'], ['\u{1F9D8}', 'Check your posture'], ['\u2615', 'Take a little break']];
 const thought = document.getElementById('thought');
+const echo = createEcho(document.getElementById('echo'));   // how her words will look; nothing speaks through it yet
 let focusing = false;
 let after = [];              // actions to play one after another
 
@@ -417,8 +419,23 @@ const orcaView = {
   steer: (dt, x, y, speedScale, turnScale) => steer(dt, x, y, speedScale, turnScale)
 };
 
+// sample lines for judging the echo field's look (menu: Expressions > Echo message)
+const ECHO_SAMPLES = [
+  ['Hehe, you came back! Want to go exploring today?', 'happy'],
+  ["Actually, it's the other way around. I checked.", 'proud'],
+  ["Hmph. I wasn't waiting for you. Okay, maybe a little.", 'sulk'],
+  ["That sounds like a hard day. I'm right here.", 'sad'],
+  ['Ooh, what if we turn that idea into a tiny prototype this afternoon?', 'excited']
+];
+let echoNext = 0;
+function previewEcho() {
+  const [text, mood] = ECHO_SAMPLES[echoNext++ % ECHO_SAMPLES.length];
+  echo.say(text, mood);
+}
+
 // everything the menu can ask for
 function perform(name) {
+  if (name === 'echoPreview') return previewEcho();       // only shows the look; she keeps swimming
   if (press) return;                    // not while you are holding her
   // a welcome-back nod must not cancel a reminder or wake her from a focus session
   if (name === 'greet' && (focusing || state.name === S.NUDGE || state.name === S.FOLLOW)) return;
@@ -866,6 +883,7 @@ function frame() {
     bubble.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
     thought.style.left = clamp(sx, 130, W - 130).toFixed(1) + 'px';
     thought.style.top = Math.max(70, sy - 90).toFixed(1) + 'px';
+    echo.update(dt, sx, sy, W, H);
   }
 
   // report her screen rectangle ~12x a second; the main process uses it for click-through
@@ -1181,6 +1199,8 @@ window.__orca = {
   setJaw: (v) => { pose.jaw = v; },
   freeze: (v) => { frozen = v; },
   hold, release, setSkin, perform, nudge,
+  say: (text, mood) => echo.say(text, mood),
+  hush: () => echo.hush(),
   showCard: (on) => bubble.classList.toggle('show', on !== false),
   isHeld: () => held,
   spin: () => state.spin || 0,        // how far she is rolled over
