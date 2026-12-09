@@ -15,4 +15,4 @@ shot-*.png
 settings.json
 
 # her voice files are installed by npm run voice:install
-voice/
+/voice/
