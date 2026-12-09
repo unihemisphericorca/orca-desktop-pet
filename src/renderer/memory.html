@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>What she remembers</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' file:">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.45 -apple-system, system-ui, sans-serif; color: #e8f6fb; background: #0b2233; }
+  #wrap { display: flex; flex-direction: column; height: 100%; padding: 16px 18px; gap: 10px; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  .sub { color: #9fc4d2; font-size: 12px; }
+  ul { list-style: none; margin: 0; padding: 0; flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: #051520; border: 1px solid #1d4256; }
+  li span { flex: 1; word-break: break-word; }
+  li button { flex: none; }
+  .empty { color: #9fc4d2; padding: 14px 4px; }
+  button { border: 0; border-radius: 8px; padding: 6px 12px; font: 600 12px -apple-system, system-ui, sans-serif; cursor: pointer; background: #16384c; color: #cfe9f2; }
+  button:hover { background: #1d4a63; }
+  #all { align-self: flex-end; background: #4a2230; color: #ffd0da; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>What she remembers about you</h1>
+  <div class="sub">Only things you approved. They stay on this Mac, in her own folder. Forget any of them whenever you like.</div>
+  <ul id="list"></ul>
+  <button id="all">Forget everything</button>
+</div>
+<script src="memory.js"></script>
+</body>
+</html>

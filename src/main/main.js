@@ -12,6 +12,7 @@ const { Spotify } = require('./spotify');
 const { OrcaChat } = require('./orca-chat');
 const { Voice } = require('./voice/voice');
 const { look } = require('./screen/look');
+const { Memory } = require('./memory');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
@@ -33,6 +34,8 @@ let tray = null;
 let spotify = null;
 let chat = null;
 let voice = null;
+let memory = null;
+let memoryWin = null;
 let voiceOn = true;         // speak her replies aloud (once her voice is installed)
 let rebuildTrayMenu = null;   // rebuilt so the Spotify label reflects the current state
 
@@ -453,13 +456,73 @@ ipcMain.on('chat-submit', (e, text) => {
 });
 
 // one message to her, by typing or by voice; her answer is shown (and spoken, if her voice is on)
-async function askHer(text, max) {
+async function askHer(text, max, opts = {}) {
   if (voice) voice.stopSpeaking();
+  if (!opts.fromLook && askedToRemember(text)) return;
   chatSay('chat-thinking', true);
   const reply = await chat.send(text, max);
   chatSay('chat-reply', reply);
   if (reply.ok && voiceOn && voice) voice.speak(reply.text);
+  if (reply.ok && reply.remember && !opts.fromLook) proposeMemory(reply.remember, 'she');   // never from screen text
 }
+
+// ---------------------------------------------------------------- her memory
+// She keeps a short list of things about you, and each one is added only after you say yes.
+// Two ways in: you say "remember …", or she offers one at the end of a reply. Both end in the same question.
+let lastOffer = 0;
+let offersRefused = 0;
+
+function sayLocal(text, mood) {
+  chatSay('chat-reply', { ok: true, mood, text });
+  if (voiceOn && voice) voice.speak(text);
+}
+
+function askedToRemember(text) {
+  const m = /^\s*(?:please\s+)?remember\s+(?:that\s+)?(.{3,})$/i.exec(String(text));
+  if (!m) return false;
+  proposeMemory(m[1], 'you');
+  return true;
+}
+
+async function proposeMemory(raw, who) {
+  if (!memory) return;
+  if (who === 'she') {
+    if (offersRefused >= 3 || Date.now() - lastOffer < 3 * 60000) return;      // she does not nag
+    lastOffer = Date.now();
+  }
+  const c = Memory.check(raw);
+  if (!c.ok) {
+    if (who === 'you') sayLocal(c.why === 'secret' ? 'I will not remember anything that looks like a password or key.' : 'Hmm, tell me a bit more?', 'shy');
+    return;
+  }
+  if (memory.has(c.text)) { if (who === 'you') sayLocal('I already remember that!', 'proud'); return; }
+  const r = await dialog.showMessageBox({
+    type: 'question', buttons: ['Remember it', 'Not this'], defaultId: 1, cancelId: 1,
+    title: 'Should she remember this?',
+    message: who === 'you' ? 'Remember this?' : 'Orca would like to remember something.',
+    detail: `"${c.text}"\n\nIt is kept only on this Mac, in her own folder. You can forget it any time from her menu: Her memories.`
+  });
+  if (r.response !== 0) { if (who === 'she') offersRefused++; sayLocal(who === 'you' ? 'Okay, I will not remember it.' : 'Okay, forgotten already.', 'shy'); return; }
+  const a = memory.add(c.text);
+  if (a.ok) sayLocal('Got it. I will remember that.', 'happy');
+  else sayLocal(a.why === 'full' ? 'My memory is full. Forget something first?' : 'I could not remember that.', 'sad');
+}
+
+function showMemories() {
+  if (!memory) return;
+  if (memoryWin && !memoryWin.isDestroyed()) { memoryWin.focus(); return; }
+  memoryWin = new BrowserWindow({
+    width: 480, height: 460, title: 'What she remembers', alwaysOnTop: true, minimizable: false, fullscreenable: false, center: true,
+    webPreferences: { preload: path.join(__dirname, 'memory-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  memoryWin.setAlwaysOnTop(true, 'screen-saver');
+  memoryWin.loadFile(path.join(__dirname, '..', 'renderer', 'memory.html'));
+  memoryWin.on('closed', () => { memoryWin = null; });
+}
+const fromMemoryWin = (e) => memoryWin && !memoryWin.isDestroyed() && e.sender === memoryWin.webContents;
+ipcMain.handle('memory-list', (e) => (fromMemoryWin(e) && memory ? memory.list() : []));
+ipcMain.handle('memory-forget', (e, id) => { if (fromMemoryWin(e) && memory) memory.remove(String(id)); return true; });
+ipcMain.handle('memory-clear', (e) => { if (fromMemoryWin(e) && memory) memory.clear(); return true; });
 
 // ---------------------------------------------------------------- looking at your screen
 // Only when you ask (Control+Option+L for the window you were using, or the menu). She takes one picture, reads
@@ -515,7 +578,7 @@ ipcMain.on('look-send', (e, m) => {
   if (!lookWin || lookWin.isDestroyed() || e.sender !== lookWin.webContents || !chat) return;
   lookWin.close();
   const q = String(m.question || '').trim() || 'What do you think?';
-  askHer(`${q}\n\n[${LOOK_NOTE}]\n${String(m.text || '').trim()}`, 4500);
+  askHer(`${q}\n\n[${LOOK_NOTE}]\n${String(m.text || '').trim()}`, 4500, { fromLook: true });
 });
 
 // ---------------------------------------------------------------- her voice
@@ -605,6 +668,8 @@ app.whenReady().then(() => {
   if (!globalShortcut.register(HIDE_KEYS, () => setHidden(!hidden))) log('hide shortcut is taken by another app');
 
   chat = new OrcaChat(dataDir(), log);
+  memory = new Memory(dataDir(), log);
+  chat.notes = () => memory.prompt();
   voice = new Voice(path.join(dataDir(), 'voice'), log, (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); });
   voice.onHeard = (text) => { chatSay('voice-heard', { text }); askHer(text); };
   if (!globalShortcut.register(VOICE_KEYS, toggleListen)) log('listen shortcut is taken by another app');
@@ -684,6 +749,7 @@ app.whenReady().then(() => {
       voice && voice.status().listen
         ? { label: 'Listen to me', accelerator: VOICE_KEYS, click: toggleListen }
         : { label: 'Install her voice…', click: installVoiceHelp },
+      { label: 'Her memories…', click: showMemories },
       { label: 'Look at this window…', accelerator: LOOK_KEYS, click: () => startLook('window') },
       { label: 'Look at my whole screen…', click: () => startLook('screen') },
       { label: 'Speak her replies', type: 'checkbox', checked: voiceOn && !!voice && voice.status().speak, enabled: !!voice && voice.status().speak,

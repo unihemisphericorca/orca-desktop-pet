@@ -16,6 +16,15 @@ when you click her.
 
 Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
 
+## What she remembers
+
+She remembers only what you approve. Say **"remember that my cat is called Miso"** and she asks first. She may also offer to remember something lasting you told her (a name, a goal); you can say no, and after three refusals she stops offering.
+
+- Kept in one file on your Mac, in her own folder (`memory/memories.json`). Up to 40 short facts.
+- Passwords, keys and card numbers are refused.
+- Menu, **Her memories…**: read everything she knows, forget one, or forget everything.
+- It is given to her as plain facts before each chat. It is never sent anywhere except her own local Hermes.
+
 ## Her voice
 
 She can speak her replies and listen to you. Everything runs on your Mac; nothing you say leaves it except the words that go to her own Hermes (see above).

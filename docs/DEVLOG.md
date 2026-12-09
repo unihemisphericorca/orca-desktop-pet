@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-10, version 1.19.0
+
+- Her memory, started small and yours. Say "remember that …" and she asks you first; she may also offer one at the end of a reply (at most once every 3 minutes, and she stops offering after 3 refusals). Every memory needs your yes
+- Stored in one file in her own data folder (`memory/memories.json`, owner-only), up to 40 short facts. Passwords, keys and card numbers are refused. Offers are never taken from screen text she was shown
+- Menu, **Her memories…**: see everything, forget one, or forget everything
+- She is told the facts as a note before each chat, marked as facts and not orders. Her Hermes personality file was updated to match (the old one is kept as `SOUL.md.bak-before-memory`)
+
 ## 2026-12-10, version 1.18.0
 
 - Looking at your screen, only when you ask: Control + Option + L (this window) or the menu (this window, or the whole screen)

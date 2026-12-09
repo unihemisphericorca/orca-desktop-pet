@@ -27,6 +27,7 @@ class OrcaChat {
     this.host = opts.host || HOST;
     this.port = opts.port || PORT;
     this.history = [];
+    this.notes = () => '';          // set by the app: what she remembers, as one line
     this.key = null;
   }
 
@@ -65,9 +66,11 @@ class OrcaChat {
     const key = this.loadKey();
     if (!key) return { ok: false, reason: 'nokey' };
     const messages = [...this.history, { role: 'user', content: text }];
+    const note = this.notes();
+    const sent = note ? [{ role: 'system', content: note }, ...messages] : messages;
     let res;
     try {
-      res = await this.post(key, { model: 'hermes-agent', stream: false, messages });
+      res = await this.post(key, { model: 'hermes-agent', stream: false, messages: sent });
     } catch (e) {
       this.log('chat: failed', e && e.code ? e.code : e && e.message);
       return { ok: false, reason: e && e.code === 'ECONNREFUSED' ? 'offline' : e && e.message === 'timeout' ? 'slow' : 'error' };
@@ -85,11 +88,13 @@ class OrcaChat {
 
   // "[happy] Hello!" becomes { mood: 'happy', text: 'Hello!' }. Anything odd falls back to neutral.
   static parse(raw) {
+    const rem = /\[remember:\s*([^\]]{3,200})\]/i.exec(raw);
+    if (rem) raw = raw.replace(rem[0], ' ');
     const m = /^\s*\[([a-zA-Z]+)\]\s*/.exec(raw);
     const mood = m && MOODS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
     let text = (m ? raw.slice(m[0].length) : raw).replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
     if (text.length > MAX_SHOWN) text = text.slice(0, MAX_SHOWN).replace(/\s\S*$/, '') + '…';
-    return { mood, text };
+    return rem ? { mood, text, remember: rem[1].trim() } : { mood, text };
   }
 
   post(key, body) {

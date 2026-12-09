@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "bundle": "esbuild src/renderer/app.js --bundle --format=iife --minify --outfile=src/renderer/bundle.js",
     "dist:win": "npm run verify && electron-builder --win portable",
     "dist:mac": "npm run verify && electron-builder --mac",
-    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/look-preload.js && node --check src/main/screen/look.js && node --check src/main/voice/voice.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
+    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/look-preload.js && node --check src/main/memory.js && node --check src/main/memory-preload.js && node --check src/main/screen/look.js && node --check src/main/voice/voice.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
     "voice:install": "node tools/install-voice.js",
     "engine": "node node_modules/electron/install.js",
     "prestart": "npm run engine && npm run bundle",
@@ -33,6 +33,8 @@
       "src/renderer/chat.js",
       "src/renderer/look.html",
       "src/renderer/look.js",
+      "src/renderer/memory.html",
+      "src/renderer/memory.js",
       "assets/**",
       "!assets/source/**",
       "LICENSE",
