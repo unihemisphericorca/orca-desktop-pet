@@ -1,5 +1,10 @@
 # Development log
 
+## 2026-12-09, version 1.15.1
+
+- Beat bars on the music card: a row of lit bars that bounce while a song plays and settle when paused. They are decoration, not the real audio (Spotify does not share it). The fish on the progress line stays
+- The echo field is calmer: at most three rings of two lines, so five or six lines at once
+
 ## 2026-12-09, version 1.15.0
 
 - Reminders (water, posture, break) now appear in the echo field: a glowing symbol and the words hanging in rings of light, until you click her

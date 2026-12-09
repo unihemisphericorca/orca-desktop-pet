@@ -1133,6 +1133,17 @@ function fmt(s) {
   return m + ':' + String(sec).padStart(2, '0');
 }
 
+// beat bars: tall in the middle, each with its own pace, so the row ripples instead of marching
+const beatsEl = document.getElementById('beats');
+for (let i = 0; i < 34; i++) {
+  const bar = document.createElement('i');
+  const mid = 1 - Math.abs(i - 16.5) / 17;                       // 0 at the edges, 1 in the middle
+  bar.style.setProperty('--h', (0.3 + 0.7 * mid * (0.55 + 0.45 * Math.random())).toFixed(2));
+  bar.style.setProperty('--d', (0.32 + Math.random() * 0.5).toFixed(2) + 's');
+  bar.style.setProperty('--o', (-Math.random()).toFixed(2) + 's');
+  beatsEl.appendChild(bar);
+}
+
 // Real data only: nothing here invents a track. Until Spotify is connected it says so.
 window.__spotify = {
   update(t) {

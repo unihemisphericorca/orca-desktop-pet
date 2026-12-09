@@ -56,7 +56,11 @@ export function createEcho(root, opts = {}) {
   // slow light lines that drift through the field, like sunlight on a sandy bottom
   const caustics = [0, 1, 2].map((i) => ({ y: rand(-0.25, 0.25), speed: rand(0.05, 0.11) * (i % 2 ? -1 : 1), phase: rand(0, TAU), amp: rand(10, 24) }));
 
+  // calm, not busy: at most three rings of two lines each, so five or six lines in the water at once
+  const MAX_RINGS = 3;
+
   function sendRing(strong) {
+    if (rings.length >= MAX_RINGS) return;
     const reach = 330 * mood.reach * (strong ? 1 : 0.82);
     rings.push({
       born: clock,
@@ -65,8 +69,8 @@ export function createEcho(root, opts = {}) {
       squash: rand(0.62, 0.74),
       tilt: rand(-0.06, 0.06),
       // each ring is a few separate arcs, so it reads as a handful of curved lines and not one clean circle
-      arcs: Array.from({ length: 3 + Math.floor(Math.random() * 3) }, () => ({
-        a: rand(0, TAU), len: rand(1.1, 2.4), alpha: rand(0.4, 1.0), width: rand(0.9, 1.7)
+      arcs: Array.from({ length: 2 }, () => ({
+        a: rand(0, TAU), len: rand(1.7, 2.8), alpha: rand(0.4, 1.0), width: rand(0.9, 1.7)
       }))
     });
   }

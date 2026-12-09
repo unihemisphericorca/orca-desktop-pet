@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
