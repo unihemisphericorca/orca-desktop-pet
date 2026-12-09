@@ -16,6 +16,16 @@ when you click her.
 
 Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
 
+## Her voice
+
+She can speak her replies and listen to you. Everything runs on your Mac; nothing you say leaves it except the words that go to her own Hermes (see above).
+
+1. In the pet's folder, run `npm run voice:install`. It lists the three files (about 140 MB: speaking, listening, and knowing when you stop talking), asks first, checks each against a fixed checksum, and installs them into the app's data folder. Restart the pet.
+2. Menu, **Speak her replies**, turns her voice on or off.
+3. Press **Control + Option + V** and speak. A "listening" sign shows while the microphone is open. macOS asks once for microphone access. She stops listening when you finish a sentence. Press the keys again, or just talk over her, to interrupt.
+
+The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.
+
 ## Skins
 
 Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is remembered.

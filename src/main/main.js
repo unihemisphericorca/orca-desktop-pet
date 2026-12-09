@@ -7,9 +7,10 @@
 //     EXCEPT when the cursor is over the orca, where we turn the flag off again.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog, globalShortcut, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, dialog, globalShortcut, powerMonitor, session, systemPreferences } = require('electron');
 const { Spotify } = require('./spotify');
 const { OrcaChat } = require('./orca-chat');
+const { Voice } = require('./voice/voice');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
@@ -30,6 +31,8 @@ let win = null;
 let tray = null;
 let spotify = null;
 let chat = null;
+let voice = null;
+let voiceOn = true;         // speak her replies aloud (once her voice is installed)
 let rebuildTrayMenu = null;   // rebuilt so the Spotify label reflects the current state
 
 // Portable builds unpack to a temp dir, so config and tokens live next to the .exe
@@ -84,10 +87,11 @@ function loadSettings() {
     if (PERF_MENU.some(([id]) => id === saved.perf)) perf = saved.perf;
     if (typeof saved.moods === 'boolean') moods = saved.moods;
     if (NUDGE_CHOICES.some(([m]) => m === saved.nudge)) nudgeMinutes = saved.nudge;
+    if (typeof saved.voiceOn === 'boolean') voiceOn = saved.voiceOn;
   } catch (e) { /* first run */ }
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes }, null, 2)); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes, voiceOn }, null, 2)); }
   catch (e) { log('could not save settings', String(e)); }
 }
 // hide or show her instantly, from the menu or the keyboard shortcut
@@ -441,13 +445,51 @@ function showChat() {
 }
 
 ipcMain.on('chat-close', (e) => { if (chatWin && !chatWin.isDestroyed() && e.sender === chatWin.webContents) chatWin.hide(); });
-ipcMain.on('chat-submit', async (e, text) => {
+ipcMain.on('chat-submit', (e, text) => {
   if (!chatWin || chatWin.isDestroyed() || e.sender !== chatWin.webContents || !chat) return;   // only our own line may send
   chatWin.hide();
+  askHer(text);
+});
+
+// one message to her, by typing or by voice; her answer is shown (and spoken, if her voice is on)
+async function askHer(text) {
+  if (voice) voice.stopSpeaking();
   chatSay('chat-thinking', true);
   const reply = await chat.send(text);
   chatSay('chat-reply', reply);
+  if (reply.ok && voiceOn && voice) voice.speak(reply.text);
+}
+
+// ---------------------------------------------------------------- her voice
+// Control+Option+V starts listening; she stops by herself when you finish a sentence. The microphone is
+// used only while the "listening" sign is showing, and the audio is never saved.
+const VOICE_KEYS = 'Control+Alt+V';
+
+async function toggleListen() {
+  if (!voice || !chat || !win || win.isDestroyed() || hidden) return;
+  if (voice.listening) { voice.stopListening(); return; }
+  if (!chat.hasKey()) { connectMind(true); return; }
+  if (!voice.status().listen) { voice.send('voice-problem', 'notinstalled'); return; }
+  if (isMac) {
+    const ok = await systemPreferences.askForMediaAccess('microphone');
+    if (!ok) { voice.send('voice-problem', 'nomic'); return; }
+  }
+  voice.startListening();
+}
+
+ipcMain.on('voice-audio', (e, samples) => {
+  if (win && !win.isDestroyed() && e.sender === win.webContents && voice) voice.audio(samples);
 });
+
+function installVoiceHelp() {
+  dialog.showMessageBox({
+    type: 'info', title: 'Install her voice',
+    message: 'Her voice is not installed yet.',
+    detail: 'It is about 140 MB (speaking, listening, and knowing when you stop talking), downloaded from the official ' +
+            'k2-fsa/sherpa-onnx releases and checked against fixed checksums. In Terminal, in the pet\'s folder, run:\n\n' +
+            '    npm run voice:install\n\nIt shows you the files and asks first. Then restart the pet.'
+  });
+}
 
 // Pick the key file for her chat-only Hermes (her .env.orca). It is read once and kept encrypted by macOS.
 async function connectMind(fromTalk) {
@@ -505,6 +547,12 @@ app.whenReady().then(() => {
   if (!globalShortcut.register(HIDE_KEYS, () => setHidden(!hidden))) log('hide shortcut is taken by another app');
 
   chat = new OrcaChat(dataDir(), log);
+  voice = new Voice(path.join(dataDir(), 'voice'), log, (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); });
+  voice.onHeard = (text) => { chatSay('voice-heard', { text }); askHer(text); };
+  if (!globalShortcut.register(VOICE_KEYS, toggleListen)) log('listen shortcut is taken by another app');
+  // the microphone may be used by the pet's own window and by nothing else
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' && !!win && wc === win.webContents));
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && !!win && !!wc && wc === win.webContents);
   if (!globalShortcut.register(CHAT_KEYS, showChat)) log('talk shortcut is taken by another app');
 
   spotify = new Spotify(dataDir(), log);
@@ -574,6 +622,11 @@ app.whenReady().then(() => {
         }))
       },
       { label: 'Talk to her…', accelerator: CHAT_KEYS, click: showChat },
+      voice && voice.status().listen
+        ? { label: 'Listen to me', accelerator: VOICE_KEYS, click: toggleListen }
+        : { label: 'Install her voice…', click: installVoiceHelp },
+      { label: 'Speak her replies', type: 'checkbox', checked: voiceOn && !!voice && voice.status().speak, enabled: !!voice && voice.status().speak,
+        click: (item) => { voiceOn = item.checked; if (!voiceOn && voice) voice.stopSpeaking(); saveSettings(); } },
       { label: chat && chat.hasKey() ? 'Reconnect her mind…' : 'Connect her mind…', click: () => connectMind(false) },
       { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
       { type: 'separator' },
@@ -638,4 +691,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); if (voice) voice.shutdown(); });

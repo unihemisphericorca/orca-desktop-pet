@@ -451,7 +451,7 @@ const CHAT_PROBLEMS = {
 };
 if (window.pet && window.pet.onChatThinking) {
   // while she thinks: a few quiet rings, no words
-  window.pet.onChatThinking(() => echo.ambient(true, 'curious'));
+  window.pet.onChatThinking(() => { stopVoice(); echo.ambient(true, 'curious'); });
   window.pet.onChatReply((r) => {
     if (r && r.ok) echo.say(r.text, r.mood);
     else {
@@ -459,6 +459,86 @@ if (window.pet && window.pet.onChatThinking) {
       echo.say(text, mood);
     }
   });
+}
+
+// ---------------------------------------------------------------- her voice
+// Speaking: her sentences arrive as audio and are played one after another; her mouth follows the sound.
+// Listening: the microphone is open only while the "listening" sign is showing, and the sound is never saved.
+let ac = null, analyser = null, playAt = 0, speakEpoch = 0, voiceJaw = 0, talking = false;
+const voiceSources = new Set();
+const analyserData = new Uint8Array(512);
+function voiceCtx() {
+  if (!ac) { ac = new AudioContext(); analyser = ac.createAnalyser(); analyser.fftSize = 512; analyser.connect(ac.destination); }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function stopVoice() {
+  for (const s of voiceSources) { try { s.stop(); } catch (_) { /* already finished */ } }
+  voiceSources.clear(); talking = false; playAt = 0;
+}
+function playChunk(c) {
+  if (c.epoch < speakEpoch) return;                         // a sentence from something she was told to drop
+  if (c.epoch > speakEpoch) { stopVoice(); speakEpoch = c.epoch; }
+  const ctx = voiceCtx();
+  const buf = ctx.createBuffer(1, c.samples.length, c.rate);
+  buf.copyToChannel(c.samples, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(analyser);
+  const at = Math.max(ctx.currentTime + 0.04, playAt);
+  src.start(at); playAt = at + buf.duration;
+  voiceSources.add(src); talking = true;
+  src.onended = () => { voiceSources.delete(src); if (!voiceSources.size) talking = false; };
+}
+// how open her mouth is, from how loud she is right now
+function voiceMouth(dt) {
+  let target = 0;
+  if (talking && analyser) {
+    analyser.getByteTimeDomainData(analyserData);
+    let sum = 0;
+    for (let i = 0; i < analyserData.length; i++) { const v = (analyserData[i] - 128) / 128; sum += v * v; }
+    target = clamp(Math.sqrt(sum / analyserData.length) * 7, 0, 0.3);
+  }
+  voiceJaw = spring(voiceJaw, target, dt, 16);
+}
+
+let mic = null;
+async function startMic() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    const source = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(2048, 1, 1);
+    proc.onaudioprocess = (e) => window.pet.voice.audio(new Float32Array(e.inputBuffer.getChannelData(0)));
+    const quiet = ctx.createGain(); quiet.gain.value = 0;        // keeps the node running without playing you back
+    source.connect(proc); proc.connect(quiet); quiet.connect(ctx.destination);
+    mic = { stream, ctx, proc };
+  } catch (_) {
+    echo.say("I can't use the microphone. Allow it in System Settings, Privacy and Security, Microphone.", 'sad');
+  }
+}
+function stopMic() {
+  if (!mic) return;
+  mic.proc.disconnect();
+  mic.stream.getTracks().forEach((t) => t.stop());
+  mic.ctx.close();
+  mic = null;
+}
+const VOICE_PROBLEMS = {
+  notinstalled: ["My voice isn't installed yet. Use Install her voice in my menu.", 'shy'],
+  nomic: ["I can't use the microphone. Allow it in System Settings, Privacy and Security, Microphone.", 'sad'],
+  nospeech: ["I didn't hear anything. Try again?", 'sleepy']
+};
+if (window.pet && window.pet.voice) {
+  let endTimer = null;
+  window.pet.voice.onChunk(playChunk);
+  window.pet.voice.onStop(stopVoice);
+  window.pet.voice.onListening((on) => {
+    clearTimeout(endTimer);
+    if (on) { stopVoice(); startMic(); echo.say('Listening…', 'curious', { icon: '\u{1F399}\u{FE0F}', hold: true }); }
+    else { stopMic(); endTimer = setTimeout(() => echo.hush(), 500); }     // heard-text or a problem normally follows and replaces it
+  });
+  window.pet.voice.onHeard((h) => { clearTimeout(endTimer); echo.say(h.text, 'neutral', { icon: '\u{1F442}', hold: true }); });
+  window.pet.voice.onProblem((why) => { clearTimeout(endTimer); const [t, m] = VOICE_PROBLEMS[why] || VOICE_PROBLEMS.nospeech; echo.say(t, m); });
 }
 
 // everything the menu can ask for
@@ -865,7 +945,8 @@ function frame() {
   if (state.flip && !(act && act.flip !== undefined)) {
     state.flip = Math.abs(wrapAngle(state.flip)) < 0.02 ? 0 : spring(wrapAngle(state.flip), 0, dt, 4);
   }
-  uniforms.uJawOpen.value = clamp(pose.jaw * 2.5, 0, 0.85);     // not quite as wide as modelled
+  voiceMouth(dt);
+  uniforms.uJawOpen.value = clamp(Math.max(pose.jaw, voiceJaw) * 2.5, 0, 0.85);     // not quite as wide as modelled
   // while you have her attention she tilts her head one way, then the other
   const looking = held && state.name === S.FACE;
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
@@ -1246,6 +1327,8 @@ window.__orca = {
   freeze: (v) => { frozen = v; },
   hold, release, setSkin, perform, nudge,
   say: (text, mood) => echo.say(text, mood),
+  playVoice: (c) => playChunk(c),
+  voiceJaw: () => voiceJaw,
   hush: () => echo.hush(),
   showCard: (on) => bubble.classList.toggle('show', on !== false),
   isHeld: () => held,

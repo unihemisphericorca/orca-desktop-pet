@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-09, version 1.17.0
+
+- Her voice: she speaks her replies aloud (KittenTTS, voice 1) and her mouth moves with the sound. Menu: Speak her replies
+- Listening: Control + Option + V, then speak. A sign shows while the microphone is on; it stops when you finish a sentence (or after 12 seconds of silence). What she heard is shown, then she answers. Nothing is recorded
+- Everything runs on your Mac. The voice files (about 140 MB) are installed on request with `npm run voice:install`, which asks first and checks each download against a fixed checksum
+- Talking over her stops her
+
 ## 2026-12-09, version 1.16.0
 
 - Talk to her: Control + Option + T (or the menu, Talk to her) opens a small line next to her. Type, press Enter, and her answer comes back through the echo field, with her mood

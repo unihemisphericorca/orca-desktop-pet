@@ -18,6 +18,12 @@ Using the project or its idea? Please credit:
 | [Electron](https://www.electronjs.org) (MIT) | The desktop window and menu bar app |
 | [esbuild](https://esbuild.github.io) and [electron-builder](https://www.electron.build) (MIT) | Building the app |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) format by Arseny Kapoulkine (MIT) | `tools/shrink_glb.py` re-implements its decoder |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) | Runs her voice on your Mac, offline |
+| [KittenTTS](https://github.com/KittenML/KittenTTS) nano model (Apache-2.0), packaged by k2-fsa | Her speaking voice |
+| [NeMo Parakeet TDT 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA (CC-BY-4.0), packaged by k2-fsa | Her listening (speech to text) |
+| [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) | Knows when you stop talking |
+| English word list from [Kokoro](https://github.com/hexgrad/kokoro) / misaki (Apache-2.0) | `assets/voice/lexicon-us-en.txt.gz`, how her voice pronounces words |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research | The chat-only brain she talks through (separate, runs in Docker on your Mac) |
 | [Spotify Web API](https://developer.spotify.com) | Optional music card (not endorsed by Spotify) |
 
 Thank you to everyone who builds and shares these.
