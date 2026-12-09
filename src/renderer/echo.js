@@ -30,7 +30,8 @@ const MOODS = {
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
-export function createEcho(root) {
+export function createEcho(root, opts = {}) {
+  const ringsOnly = !!opts.ringsOnly;      // rings with no words: the music card uses this
   const canvas = root.querySelector('canvas');
   const textBox = root.querySelector('.echo-text');
   const ctx = canvas.getContext('2d');
@@ -49,6 +50,7 @@ export function createEcho(root) {
   let burst = 0;             // rings still to send in the current pulse
   let burstIn = 0;
   let fadeTimer = null;
+  let holding = false;       // a reminder stays until it is dismissed instead of fading by itself
   const rings = [];
   const motes = [];
   // slow light lines that drift through the field, like sunlight on a sandy bottom
@@ -211,7 +213,7 @@ export function createEcho(root) {
   // dissolve the words outward, then let the rings finish and go
   function dissolve() {
     if (!on || !textBox.childElementCount) return;
-    speaking = false;
+    speaking = false; holding = false;
     textBox.classList.add('out');
     clearTimeout(fadeTimer);
     fadeTimer = setTimeout(() => {
@@ -220,7 +222,7 @@ export function createEcho(root) {
     }, 1400);
   }
 
-  function say(text, moodName = 'neutral') {
+  function say(text, moodName = 'neutral', opts = {}) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return;
     clearTimeout(fadeTimer);
@@ -231,6 +233,13 @@ export function createEcho(root) {
     root.style.setProperty('--glow', mood.glow);
     textBox.classList.remove('out');
     textBox.textContent = '';
+    holding = !!opts.hold;
+    if (opts.icon) {                       // a small glowing symbol above the words
+      const ic = document.createElement('span');
+      ic.className = 'echo-icon';
+      ic.textContent = opts.icon;
+      textBox.appendChild(ic);
+    }
     // words materialise one after another; long messages speed up so they never feel slow
     const step = Math.min(0.11, 2.0 / words.length);
     words.forEach((w, i) => {
@@ -255,6 +264,7 @@ export function createEcho(root) {
   function place(sx, sy, W, H) {
     root.style.left = sx.toFixed(1) + 'px';
     root.style.top = sy.toFixed(1) + 'px';
+    if (ringsOnly) return;
     const below = sy < 250;
     const half = 230;
     const shift = Math.max(half - sx, Math.min(0, W - half - sx));      // keep the words on screen
@@ -275,11 +285,26 @@ export function createEcho(root) {
         pulseIn -= dt;
         if (pulseIn <= 0) { burst = 2; burstIn = 0; pulseIn = rand(1.3, 2.4) / mood.rate; }
       }
-      if (clock - sayAt > speakFor) dissolve();
+      if (!holding && clock - sayAt > speakFor) dissolve();
     }
     for (let i = rings.length - 1; i >= 0; i--) if (clock - rings[i].born > rings[i].life) rings.splice(i, 1);
     draw(dt);
   }
 
-  return { say, hush: dissolve, update, isOn: () => on, moods: Object.keys(MOODS) };
+  // rings with no words, for as long as something is showing (the music card); pace and colour follow the mood
+  function ambient(show, moodName) {
+    if (moodName) { mood = MOODS[moodName] || MOODS.neutral; root.style.setProperty('--hue', mood.hue); }
+    clearTimeout(fadeTimer);
+    if (show) {
+      if (!on) wake();
+      root.classList.add('on');
+      if (!speaking) { speaking = true; holding = true; burst = 2; burstIn = 0; pulseIn = 1 / mood.rate; }
+    } else if (on) {
+      speaking = false; holding = false;
+      root.classList.remove('on');
+      fadeTimer = setTimeout(sleep, 800);
+    }
+  }
+
+  return { say, ambient, hush: dissolve, update, isOn: () => on, moods: Object.keys(MOODS) };
 }

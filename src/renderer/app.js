@@ -180,9 +180,11 @@ function mood() {
 }
 
 // ---------------------------------------------------------------- focus timer and reminders
-const THOUGHTS = [['\u{1F4A7}', 'Drink some water'], ['\u{1F9D8}', 'Check your posture'], ['\u2615', 'Take a little break']];
-const thought = document.getElementById('thought');
-const echo = createEcho(document.getElementById('echo'));   // how her words will look; nothing speaks through it yet
+const THOUGHTS = [['\u{1F4A7}', 'Drink some water', 'happy'], ['\u{1F9D8}', 'Check your posture', 'curious'], ['\u2615', 'Take a little break', 'playful']];
+const echo = createEcho(document.getElementById('echo'));   // how her words look: reminders use it now, chat will
+const cardEcho = createEcho(document.getElementById('cardEcho'), { ringsOnly: true });   // rings behind the music card
+let cardShown = false;
+let cardMood = '';
 let focusing = false;
 let after = [];              // actions to play one after another
 
@@ -197,15 +199,20 @@ function nudge(first = 0) {
   depthAim = 0.1;
 }
 
+// reminders now speak through the echo field, one after another until you click her
+let thoughtKey = -1;
 function showThought() {
-  const [icon, words] = THOUGHTS[(state.first + Math.floor(state.t / 4)) % THOUGHTS.length];
-  thought.children[0].textContent = icon;
-  thought.children[1].textContent = words;
-  thought.classList.toggle('show', state.t > 1.2);
+  if (state.t <= 1.2) return;
+  const key = (state.first + Math.floor(state.t / 4)) % THOUGHTS.length;
+  if (key === thoughtKey) return;
+  thoughtKey = key;
+  const [icon, words, mood] = THOUGHTS[key];
+  echo.say(words, mood, { icon, hold: true });
 }
 
 function endNudge() {
-  thought.classList.remove('show');
+  thoughtKey = -1;
+  echo.hush();
   if (window.pet && window.pet.nudgeDone) window.pet.nudgeDone();
 }
 
@@ -881,9 +888,15 @@ function frame() {
     bubble.style.top = Math.max(180, sy - 58).toFixed(1) + 'px';
     const scale = clamp(0.55 + 180 / Math.max(300, sy + 420), 0.62, 0.86);
     bubble.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
-    thought.style.left = clamp(sx, 130, W - 130).toFixed(1) + 'px';
-    thought.style.top = Math.max(70, sy - 90).toFixed(1) + 'px';
     echo.update(dt, sx, sy, W, H);
+    // the music card's rings come and go with the card; livelier while a song plays, drowsy when paused
+    const cardOn = bubble.classList.contains('show');
+    const cardWant = musicPlaying ? 'playful' : 'sleepy';
+    if (cardOn !== cardShown || (cardOn && cardWant !== cardMood)) { cardShown = cardOn; cardMood = cardWant; cardEcho.ambient(cardOn, cardWant); }
+    if (cardEcho.isOn()) {
+      const br = bubble.getBoundingClientRect();
+      cardEcho.update(dt, br.left + br.width / 2, br.top + br.height / 2, W, H);
+    }
   }
 
   // report her screen rectangle ~12x a second; the main process uses it for click-through
@@ -1125,6 +1138,7 @@ window.__spotify = {
   update(t) {
     hasTrack = !!t;
     musicPlaying = !!(t && t.playing);
+    bubble.classList.toggle('playing', musicPlaying);
     if (held) showBubble();
     else if (!hasTrack) bubble.classList.remove('show');
     if (!t) {

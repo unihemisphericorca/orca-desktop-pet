@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-09, version 1.15.0
+
+- Reminders (water, posture, break) now appear in the echo field: a glowing symbol and the words hanging in rings of light, until you click her
+- The music card has no panel any more: words in the water, rings behind it that go livelier while a song plays, a fish swimming along the progress line, and the note in a liquid-glass disc
+- Echolocation is three soft rippling ribbons; the fish she chases is a glowing pearl fish with a swaying tail and bubbles
+- Removed the old white thought pill and the glass card styling
+
 ## 2026-12-09, version 1.14.1
 
 - Echo field rings are softer: wavering, tapered ribbons with a soft bloom that spread slowly and irregularly, instead of crisp even arcs. The caption style is unchanged
