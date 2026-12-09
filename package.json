@@ -59,6 +59,7 @@
     }
   },
   "dependencies": {
+    "sherpa-onnx-node": "^2.0.3",
     "three": "^0.170.0"
   },
   "productName": "Orca Pet"
