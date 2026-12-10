@@ -18,7 +18,7 @@ Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answ
 
 ## Music by asking
 
-With Spotify connected, say or type **"skip this song"**, **"previous song"**, **"pause the music"** or **"play some music"**. These are handled by the app itself and never sent to her brain. Controlling playback needs Spotify Premium. In a spoken conversation, headphones help: music from the speakers can be mistaken for you talking.
+With Spotify connected, say or type **"play some music"**, **"pause the music"**, **"skip this song"**, **"previous song"**, **"volume up"** or **"turn it down"**. If Spotify is closed, "play" opens it. Picking a particular song or artist is not supported yet. These are handled by the app itself and never sent to her brain. Controlling playback needs Spotify Premium. In a spoken conversation, headphones help: music from the speakers can be mistaken for you talking.
 
 ## What she remembers
 

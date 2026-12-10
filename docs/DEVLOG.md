@@ -1,5 +1,10 @@
 # Development log
 
+## 2026-12-10, version 1.21.0
+
+- Music by asking understands more ways of saying it ("could you help me skip the song?"), adds volume up and down (Spotify, or the Mac if Spotify cannot), and opens Spotify if it is closed when you ask to play
+- Choosing a particular song or artist is not supported yet
+
 ## 2026-12-10, version 1.20.2
 
 - Quicker replies out loud: her voice loads while you talk or while she thinks, she waits 0.55 s of silence instead of 0.8 s, and a long first sentence starts at its first comma

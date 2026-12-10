@@ -13,6 +13,7 @@ const { OrcaChat } = require('./orca-chat');
 const { Voice } = require('./voice/voice');
 const { look } = require('./screen/look');
 const { Memory } = require('./memory');
+const { execFile } = require('child_process');
 const { musicCommand } = require('./music-words');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
@@ -476,8 +477,26 @@ async function askHer(text, max, opts = {}) {
 async function playerCommand(act) {
   if (!spotify || !spotify.isConnected()) { sayLocal('Connect Spotify in my menu first, then I can do that.', 'shy'); return; }
   let r;
-  try { r = await spotify.control(act); } catch (e) { r = { ok: false }; }
-  if (r.ok) sayLocal({ next: 'Skipping!', prev: 'Going back!', pause: 'Paused.', play: 'Music time!' }[act], 'happy');
+  try {
+    r = await spotify.control(act);
+    if (!r.ok && act === 'play' && r.status === 404) {          // Spotify is closed or asleep: open it, then try again
+      if (isMac) execFile('open', ['-g', '-a', 'Spotify'], () => {});
+      else await shell.openExternal('spotify:');
+      await new Promise((res) => setTimeout(res, 4000));
+      r = await spotify.playOnAnyDevice();
+    }
+    if (!r.ok && r.status === 403 && (act === 'play' || act === 'pause')) {     // Spotify refuses "play" while playing
+      const now = await spotify.api('/me/player');
+      if (now.body && now.body.is_playing === (act === 'play')) { sayLocal(act === 'play' ? 'It is already playing!' : 'It is already paused.', 'proud'); return; }
+    }
+  } catch (e) { r = { ok: false }; }
+  // if Spotify's own volume cannot be changed, change the Mac's volume instead
+  if (!r.ok && isMac && (act === 'volup' || act === 'voldown')) {
+    const sign = act === 'volup' ? '+' : '-';
+    const done = await new Promise((res) => execFile('osascript', ['-e', `set volume output volume ((output volume of (get volume settings)) ${sign} 12)`], (e) => res(!e)));
+    if (done) { sayLocal(act === 'volup' ? 'Louder, on your Mac.' : 'Quieter, on your Mac.', 'happy'); return; }
+  }
+  if (r.ok) sayLocal({ next: 'Skipping!', prev: 'Going back!', pause: 'Paused.', play: 'Music time!', volup: 'Louder!', voldown: 'Quieter.' }[act], 'happy');
   else if (r.status === 403) sayLocal('Spotify would not let me. Controlling songs needs Premium.', 'sad');
   else if (r.status === 404) sayLocal('I cannot find a player. Start a song in Spotify first.', 'curious');
   else sayLocal('That did not work. Try again?', 'sad');

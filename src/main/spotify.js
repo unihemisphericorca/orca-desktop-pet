@@ -283,7 +283,28 @@ class Spotify {
     if (this.onUpdate) this.onUpdate(data);
   }
 
+  // louder or quieter, 15 steps of 100 at a time
+  async volume(step) {
+    const r = await this.api('/me/player');
+    const d = r.body && r.body.device;
+    if (!d || d.supports_volume === false || typeof d.volume_percent !== 'number') return { ok: false, status: 404 };
+    const to = Math.max(0, Math.min(100, d.volume_percent + step));
+    const res = await this.api('/me/player/volume?volume_percent=' + to, 'PUT');
+    return { ok: res.status === 204 || res.status === 200, status: res.status };
+  }
+
+  // start playing on whichever device Spotify knows about (this computer first)
+  async playOnAnyDevice() {
+    const r = await this.api('/me/player/devices');
+    const list = (r.body && r.body.devices) || [];
+    const d = list.find((x) => x.type === 'Computer') || list[0];
+    if (!d) return { ok: false, status: 404 };
+    const res = await this.api('/me/player/play?device_id=' + encodeURIComponent(d.id), 'PUT');
+    return { ok: res.status === 204 || res.status === 200, status: res.status };
+  }
+
   async control(act) {
+    if (act === 'volup' || act === 'voldown') return this.volume(act === 'volup' ? 15 : -15);
     let endpoint, method;
     if (act === 'toggle') {
       const r = await this.api('/me/player');
