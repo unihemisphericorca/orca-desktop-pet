@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-10, version 1.20.1
+
+- Fix: the signed Mac app could not ask for the microphone (hardened runtime without the audio entitlement), so listening never worked there. Added `tools/entitlements.mac.plist`
+
 ## 2026-12-10, version 1.20.0
 
 - Hands-free conversation: Control + Option + V starts it. She listens, answers aloud, then listens again by herself. The microphone is closed while she speaks

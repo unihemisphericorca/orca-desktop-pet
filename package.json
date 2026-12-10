@@ -1,6 +1,6 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.20.0",
+  "version": "1.20.1",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
@@ -62,6 +62,8 @@
       ],
       "category": "public.app-category.entertainment",
       "icon": "assets/icon-mac.png",
+      "entitlements": "tools/entitlements.mac.plist",
+      "entitlementsInherit": "tools/entitlements.mac.plist",
       "extendInfo": {
         "LSUIElement": true,
         "NSScreenCaptureUsageDescription": "Orca looks at one window or your screen only when you ask her to. The picture is read on your Mac, then deleted.",
