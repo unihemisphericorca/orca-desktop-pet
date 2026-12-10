@@ -20,6 +20,10 @@ Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answ
 
 With Spotify connected, say or type **"play some music"**, **"pause the music"**, **"skip this song"**, **"previous song"**, **"volume up"** or **"turn it down"**. If Spotify is closed, "play" opens it. Picking a particular song or artist is not supported yet. These are handled by the app itself and never sent to her brain. Controlling playback needs Spotify Premium. In a spoken conversation, headphones help: music from the speakers can be mistaken for you talking.
 
+## Asking in your own words
+
+When what you say is not one of the fixed phrases, her brain works out what you meant and the app does it: music and volume, **"play my chill playlist"** or **"change the playlist"**, **"swim to the middle of my laptop"**, **"go to sleep"**, **"dance"**, **"come here"**, **"have a look and give me ideas"** (you still see the preview first). While you talk to her she wakes and turns to you. For playlists, use **Reconnect Spotify…** once so she may read your playlist names. The names stay on your computer. Her brain can still miss a request now and then; say it again more simply.
+
 ## What she remembers
 
 She remembers only what you approve. Say **"remember that my cat is called Miso"** and she asks first. She may also offer to remember something lasting you told her (a name, a goal); you can say no, and after three refusals she stops offering.

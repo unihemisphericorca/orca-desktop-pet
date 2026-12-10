@@ -18,7 +18,9 @@ const REDIRECT = `http://127.0.0.1:${PORT}/callback`;
 const SCOPES = [
   'user-read-playback-state',
   'user-read-currently-playing',
-  'user-modify-playback-state'
+  'user-modify-playback-state',
+  'playlist-read-private',
+  'playlist-read-collaborative'
 ].join(' ');
 
 const b64url = (buf) =>
@@ -217,23 +219,21 @@ class Spotify {
     return true;
   }
 
-  async api(endpoint, method = 'GET') {
+  async api(endpoint, method = 'GET', body = null) {
     if (!this.token) return { status: 401 };
     if (Date.now() > (this.token.expires_at || 0)) {
       const ok = await this.refresh();
       if (!ok) return { status: 401 };
     }
-    const headers = { Authorization: `Bearer ${this.token.access_token}` };
-    if (method !== 'GET') { headers['Content-Length'] = '0'; }
-    let r = await request(API + endpoint, { method, headers });
-    if (r.status === 401) {
-      const ok = await this.refresh();
-      if (ok) {
-        const h2 = { Authorization: `Bearer ${this.token.access_token}` };
-        if (method !== 'GET') h2['Content-Length'] = '0';
-        r = await request(API + endpoint, { method, headers: h2 });
-      }
-    }
+    const data = body ? JSON.stringify(body) : null;
+    const send = () => {
+      const headers = { Authorization: `Bearer ${this.token.access_token}` };
+      if (method !== 'GET') headers['Content-Length'] = String(data ? Buffer.byteLength(data) : 0);
+      if (data) headers['Content-Type'] = 'application/json';
+      return request(API + endpoint, { method, headers }, data);
+    };
+    let r = await send();
+    if (r.status === 401 && await this.refresh()) r = await send();
     return r;
   }
 
@@ -303,6 +303,33 @@ class Spotify {
     return { ok: res.status === 204 || res.status === 200, status: res.status };
   }
 
+  // Play one of your own saved playlists. With no name, a different one from what is on now.
+  // The names stay in this app; they are never sent to her brain.
+  async playPlaylist(name) {
+    const r = await this.api('/me/playlists?limit=50');
+    if (r.status === 401 || r.status === 403) return { ok: false, why: 'reconnect' };
+    const lists = ((r.body && r.body.items) || []).filter((p) => p && p.name && p.uri);
+    let pick;
+    if (name) pick = matchPlaylist(lists, name);
+    else {
+      const now = await this.api('/me/player');
+      const on = now.body && now.body.context && now.body.context.uri;
+      const others = lists.filter((p) => p.uri !== on);
+      pick = others[Math.floor(Math.random() * others.length)];
+    }
+    if (!pick) return { ok: false, why: 'nomatch' };
+    const body = { context_uri: pick.uri };
+    let res = await this.api('/me/player/play', 'PUT', body);
+    if (res.status === 404) {                                   // no active device: choose one
+      const d = await this.api('/me/player/devices');
+      const all = (d.body && d.body.devices) || [];
+      const dev = all.find((x) => x.type === 'Computer') || all[0];
+      if (!dev) return { ok: false, why: 'nodevice' };
+      res = await this.api('/me/player/play?device_id=' + encodeURIComponent(dev.id), 'PUT', body);
+    }
+    return { ok: res.status === 204 || res.status === 200, status: res.status, name: pick.name };
+  }
+
   async control(act) {
     if (act === 'volup' || act === 'voldown') return this.volume(act === 'volup' ? 15 : -15);
     let endpoint, method;
@@ -324,4 +351,17 @@ class Spotify {
   }
 }
 
-module.exports = { Spotify };
+// "chill" finds "Chill Vibes 🌊"; "my gym playlist" finds "Gym"
+function matchPlaylist(lists, wanted) {
+  const clean = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(?:my|the|a|playlist|mix)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const want = clean(wanted) || String(wanted).toLowerCase().trim();
+  if (!want) return undefined;
+  const named = lists.map((p) => ({ p, n: clean(p.name) || p.name.toLowerCase() }));
+  const words = want.split(' ');
+  const hit = named.find((x) => x.n === want)
+    || named.find((x) => ` ${x.n} `.includes(` ${want} `))
+    || named.find((x) => words.every((w) => x.n.split(' ').includes(w)));
+  return hit && hit.p;
+}
+
+module.exports = { Spotify, matchPlaylist };

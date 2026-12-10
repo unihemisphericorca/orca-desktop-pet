@@ -3,7 +3,7 @@ window.look.onShow((d) => {
   $('src').textContent = 'From: ' + d.source;
   $('img').src = d.preview;
   $('text').value = d.text || '';
-  $('q').value = 'What do you think? Any ideas for me?';
+  $('q').value = d.question || 'What do you think? Any ideas for me?';
   const notes = [];
   if (d.hidden) notes.push(`${d.hidden} thing${d.hidden > 1 ? 's' : ''} that looked secret ${d.hidden > 1 ? 'were' : 'was'} hidden.`);
   if (d.cut) notes.push('Long text was shortened.');

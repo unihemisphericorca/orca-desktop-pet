@@ -1,5 +1,14 @@
 # Development log
 
+## 2026-12-10, version 1.22.0
+
+- She understands requests in any wording: when a phrase is not one the app knows, her brain answers with an action tag and the app carries it out. Never from screen text
+- Her body follows her mind: she wakes and turns to you when you speak, swims where you ask (including your laptop screen), sleeps, dances and does tricks
+- Playlists by name ("play my chill playlist") or "change the playlist". Needs one Spotify reconnect. Playlist names are matched in the app and never sent to her brain
+- "Have a look and give me ideas" opens the screen preview; you still choose what is sent
+- Her instructions live outside this repo (Hermes `SOUL.md`, "Doing things")
+- Tested: live brain with sample sentences, movement in a hidden window, playlist matching with a stand-in. Not yet: live Spotify playlists, two screens, a real voice
+
 ## 2026-12-10, version 1.21.0
 
 - Music by asking understands more ways of saying it ("could you help me skip the song?"), adds volume up and down (Spotify, or the Mac if Spotify cannot), and opens Spotify if it is closed when you ask to play

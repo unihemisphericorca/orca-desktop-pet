@@ -20,6 +20,23 @@ const MAX_SENT = 600;           // longest message she is sent
 const MAX_SHOWN = 420;          // longest reply shown; she is told to keep it short anyway
 const KEEP = 12;                // messages of this conversation kept, so she can follow it (not saved to disk)
 
+const ACTS = { play: 'play', pause: 'pause', next: 'next', previous: 'prev', louder: 'volup', quieter: 'voldown' };
+const BODY = {
+  come: 'goto:near', sleep: 'sleep', wake: 'greet', dance: 'dance', spin: 'doubleroll', flip: 'backflip',
+  jump: 'breach', follow: 'follow', explore: 'explore', 'other screen': 'screen'
+};
+function readAction(words) {
+  const t = String(words).trim();
+  const low = t.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ACTS, low)) return { act: ACTS[low] };
+  if (low === 'look' || low === 'look screen') return { act: 'look', mode: low === 'look' ? 'window' : 'screen' };
+  const swim = /^swim\s+(laptop\s+)?(middle|left|right|top|bottom|top left|top right|bottom left|bottom right)$/.exec(low);
+  if (swim) return { act: 'body', name: 'goto:' + swim[2], laptop: !!swim[1] };
+  if (Object.prototype.hasOwnProperty.call(BODY, low)) return { act: 'body', name: BODY[low] };
+  const list = /^playlist\b\s*(.*)$/i.exec(t);
+  return list ? { act: 'playlist', name: list[1].trim() } : null;
+}
+
 class OrcaChat {
   constructor(dir, log, opts = {}) {
     this.file = path.join(dir, 'orca-key.bin');
@@ -88,13 +105,21 @@ class OrcaChat {
 
   // "[happy] Hello!" becomes { mood: 'happy', text: 'Hello!' }. Anything odd falls back to neutral.
   static parse(raw) {
+    // "[do: next]" asks the app to do something; only the actions listed in readAction exist
+    const doing = /\[do:\s*([^\]]{1,80})\]/i.exec(raw);
+    const action = doing ? readAction(doing[1]) : null;
+    raw = raw.replace(/\[do:[^\]]*\]/gi, ' ');
     const rem = /\[remember:\s*([^\]]{3,200})\]/i.exec(raw);
     if (rem) raw = raw.replace(rem[0], ' ');
+    raw = raw.replace(new RegExp(`^\\s*(${MOODS.join('|')})\\s+(?=[A-Z])`), '[$1] ');   // she sometimes forgets the brackets
     const m = /^\s*\[([a-zA-Z]+)\]\s*/.exec(raw);
     const mood = m && MOODS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'neutral';
     let text = (m ? raw.slice(m[0].length) : raw).replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
     if (text.length > MAX_SHOWN) text = text.slice(0, MAX_SHOWN).replace(/\s\S*$/, '') + '…';
-    return rem ? { mood, text, remember: rem[1].trim() } : { mood, text };
+    const out = { mood, text: text || 'Hmm?' };
+    if (rem) out.remember = rem[1].trim();
+    if (action) out.action = action;
+    return out;
   }
 
   post(key, body) {

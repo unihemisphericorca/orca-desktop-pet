@@ -136,7 +136,7 @@ layoutCorners();
 
 const S = {
   REST: 'rest', SWIM: 'swim', CIRCLE: 'circle', FACE: 'face',
-  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', NUDGE: 'nudge', FOLLOW: 'follow', CROSS: 'cross', ARRIVE: 'arrive'
+  DRAG: 'drag', SETTLE: 'settle', ROLL: 'roll', ACT: 'act', NUDGE: 'nudge', FOLLOW: 'follow', CROSS: 'cross', ARRIVE: 'arrive', ATTEND: 'attend', GOTO: 'goto'
 };
 const state = { name: S.SWIM, t: 0, until: 0, circleDir: 1, circleT: 0, anchor: null, spin: 0, nextTrick: 0 };
 
@@ -161,6 +161,48 @@ const depthScale = (d) => 1.2 - 0.7 * d;          // 1.2x up close, half size fa
 function startRoll() {
   enter(S.ROLL);
   state.until = now() + 3.0;
+}
+
+// ---------------------------------------------------------------- one body, one mind
+// While you talk with her she wakes up and turns to you. Where you ask her to go, she goes.
+let asleep = false;          // you told her to sleep; only talking to her again wakes her
+const DOZY = ['nap', 'breathe', 'float', 'yawn', 'stretch', 'glide'];
+
+// wake: you are speaking to her (not just her own answer arriving)
+function attend(wake) {
+  if (press || (asleep && !wake)) return;
+  if (state.name === S.ATTEND) { state.until = now() + 12; return; }
+  const idle = [S.REST, S.SWIM, S.CIRCLE, S.SETTLE].includes(state.name)
+    || (state.name === S.ACT && DOZY.some((n) => act.def === ACTIONS[n]));
+  if (!idle) return;                  // busy with something you asked for, or a reminder
+  asleep = false;
+  held = false;
+  bubble.classList.remove('show');
+  enter(S.ATTEND);
+  state.anchor = { x: pose.x, y: pose.y };
+  depthAim = 0.15;
+  state.until = now() + 12;
+}
+
+// "middle", "top left" and so on, as a place on this screen
+function spotFor(words) {
+  const mx = Math.max(MARGIN, HALF_LEN), my = Math.max(MARGIN, HALF_HGT + 30);
+  return {
+    x: words.includes('left') ? mx : words.includes('right') ? W - mx : W / 2,
+    y: words.includes('top') ? my : words.includes('bottom') ? H - my : H / 2
+  };
+}
+
+// "goto:middle" swims there and stays; "goto:middle@left" crosses to that screen first
+function goTo(order) {
+  const [words, side] = order.split('@');
+  if (side) {
+    if (goCross(side)) state.pending = 'goto:' + words;
+    return;
+  }
+  enter(S.GOTO);
+  state.target = spotFor(words);
+  depthAim = words === 'near' ? 0 : 0.2;
 }
 
 // what she does on her own. The quieter behaviours, so she does not distract you.
@@ -451,8 +493,9 @@ const CHAT_PROBLEMS = {
 };
 if (window.pet && window.pet.onChatThinking) {
   // while she thinks: a few quiet rings, no words
-  window.pet.onChatThinking(() => { stopVoice(); echo.ambient(true, 'curious'); });
+  window.pet.onChatThinking(() => { attend(true); stopVoice(); echo.ambient(true, 'curious'); });
   window.pet.onChatReply((r) => {
+    attend(false);
     if (r && r.ok) echo.say(r.text, r.mood);
     else {
       const [text, mood] = CHAT_PROBLEMS[r && r.reason] || CHAT_PROBLEMS.error;
@@ -488,6 +531,7 @@ function playChunk(c) {
   src.buffer = buf; src.connect(analyser);
   const at = Math.max(ctx.currentTime + 0.04, playAt);
   src.start(at); playAt = at + buf.duration;
+  attend(false);
   if (c.text) {                                              // her words appear as this piece starts to sound
     wordTimers.push(setTimeout(() => {
       clearTimeout(micEndTimer);
@@ -552,7 +596,7 @@ if (window.pet && window.pet.voice) {
   window.pet.voice.onStop(stopVoice);
   window.pet.voice.onListening((on) => {
     clearTimeout(micEndTimer);
-    if (on) { stopVoice(); startMic(); echo.hush(); echo.ambient(true, 'happy'); }        // just her aura and waves: she is listening
+    if (on) { attend(true); stopVoice(); startMic(); echo.hush(); echo.ambient(true, 'happy'); }        // just her aura and waves: she is listening
     else { stopMic(); micEndTimer = setTimeout(() => echo.ambient(false), 500); }         // words or a problem normally follow first
   });
   window.pet.voice.onHeard((h) => { clearTimeout(micEndTimer); echo.say(h.text, 'neutral', { hold: true }); });
@@ -568,6 +612,10 @@ function perform(name) {
   held = false;
   bubble.classList.remove('show');
   state.home = null;
+  state.pending = null;
+  asleep = name === 'sleep';
+  if (name === 'sleep') return settleToSleep();
+  if (name.startsWith('goto:')) return goTo(name.slice(5));
   if (name === 'screen') { goCross(sides[0]); return; }
   if (name === 'hello') return hold();
   if (name === 'explore') return goExplore();
@@ -754,7 +802,8 @@ function updateState(dt) {
       const d = steer(dt, aim.x, aim.y, 0.28);
       if (d < 26 && state.t > 3) pose.speed = spring(pose.speed, 2.5, dt, 2);
       if (t > state.until) {
-        if (focusing) perform('nap');
+        if (asleep) { perform('nap'); asleep = true; }
+        else if (focusing) perform('nap');
         else if (t > (state.nextTrick || 0)) {
           // rare, and never back to back; more often when music is on
           state.nextTrick = t + (mood() === 'playful' ? rand(15, 30) : rand(35, 70));
@@ -834,7 +883,33 @@ function updateState(dt) {
 
     case S.ARRIVE: {
       const d = steer(dt, aim.x, aim.y, 1.8, 1.5);
-      if (d < 60 || state.t > 12) goRest();
+      if (d < 60 || state.t > 12) {
+        if (state.pending) perform(state.pending);
+        else goRest();
+      }
+      break;
+    }
+
+    case S.GOTO: {
+      const d = steer(dt, state.target.x, state.target.y, 1.5, 1.6);
+      if (d < 50 || state.t > 20) {
+        state.home = state.target;           // stay where you asked
+        enter(S.REST);
+        state.until = now() + 90;
+      }
+      break;
+    }
+
+    case S.ATTEND: {
+      aim.x = state.anchor.x; aim.y = state.anchor.y;
+      const d = steer(dt, aim.x, aim.y, 0.15);
+      if (d < 30) pose.speed = spring(pose.speed, 1.5, dt, 2.4);
+      if (talking || mic) state.until = now() + 6;
+      if (t > state.until) {
+        if (focusing) settleToSleep();
+        else if (state.home) { enter(S.REST); state.until = now() + 60; }
+        else goExplore();
+      }
       break;
     }
 
@@ -850,7 +925,7 @@ function updateState(dt) {
         state.spin = 0;
         state.flip = 0;
         if (after.length) playNext();
-        else if (focusing) settleToSleep();
+        else if (focusing || asleep) settleToSleep();
         else if (quiet) goRest(); else goExplore();
       }
       break;
@@ -980,8 +1055,8 @@ function frame() {
     // swimming away turns her tail toward you, coming back turns her nose toward you
     const away = clamp(depthGap * 1.8, -0.6, 0.6);
     const sideYaw = (Math.cos(pose.heading) >= 0 ? 1 : -1) * (Math.PI * 0.5 + away);
-    const targetYaw = state.name === S.FOLLOW ? follow.side * Math.PI / 2 : act && act.yaw !== undefined ? act.yaw : state.name === S.NUDGE ? 0 : state.name === S.FACE ? Math.PI * 0.10 : sideYaw;
-    const yawRate = state.name === S.FACE || state.name === S.NUDGE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
+    const targetYaw = state.name === S.FOLLOW ? follow.side * Math.PI / 2 : act && act.yaw !== undefined ? act.yaw : state.name === S.NUDGE ? 0 : state.name === S.FACE || state.name === S.ATTEND ? Math.PI * 0.10 : sideYaw;
+    const yawRate = state.name === S.FACE || state.name === S.ATTEND || state.name === S.NUDGE || (act && act.yaw !== undefined) ? 3.4 : 1.6;
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
