@@ -464,7 +464,7 @@ if (window.pet && window.pet.onChatThinking) {
 // ---------------------------------------------------------------- her voice
 // Speaking: her sentences arrive as audio and are played one after another; her mouth follows the sound.
 // Listening: the microphone is open only while the "listening" sign is showing, and the sound is never saved.
-let ac = null, analyser = null, playAt = 0, speakEpoch = 0, voiceJaw = 0, talking = false;
+let ac = null, analyser = null, playAt = 0, speakEpoch = 0, voiceJaw = 0, talking = false, lastSeen = false;
 const voiceSources = new Set();
 const analyserData = new Uint8Array(512);
 function voiceCtx() {
@@ -474,7 +474,7 @@ function voiceCtx() {
 }
 function stopVoice() {
   for (const s of voiceSources) { try { s.stop(); } catch (_) { /* already finished */ } }
-  voiceSources.clear(); talking = false; playAt = 0;
+  voiceSources.clear(); talking = false; playAt = 0; lastSeen = false;
 }
 function playChunk(c) {
   if (c.epoch < speakEpoch) return;                         // a sentence from something she was told to drop
@@ -486,8 +486,13 @@ function playChunk(c) {
   src.buffer = buf; src.connect(analyser);
   const at = Math.max(ctx.currentTime + 0.04, playAt);
   src.start(at); playAt = at + buf.duration;
-  voiceSources.add(src); talking = true;
-  src.onended = () => { voiceSources.delete(src); if (!voiceSources.size) talking = false; };
+  voiceSources.add(src); talking = true; if (c.last) lastSeen = true;
+  src.onended = () => {
+    voiceSources.delete(src);
+    if (voiceSources.size) return;
+    talking = false;
+    if (lastSeen) { lastSeen = false; if (window.pet && window.pet.voice) window.pet.voice.idle(); }   // she has finished
+  };
 }
 // how open her mouth is, from how loud she is right now
 function voiceMouth(dt) {

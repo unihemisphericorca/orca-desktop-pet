@@ -31,7 +31,8 @@ She can speak her replies and listen to you. Everything runs on your Mac; nothin
 
 1. In the pet's folder, run `npm run voice:install`. It lists the three files (about 140 MB: speaking, listening, and knowing when you stop talking), asks first, checks each against a fixed checksum, and installs them into the app's data folder. Restart the pet.
 2. Menu, **Speak her replies**, turns her voice on or off.
-3. Press **Control + Option + V** and speak. A "listening" sign shows while the microphone is open. macOS asks once for microphone access. She stops listening when you finish a sentence. Press the keys again, or just talk over her, to interrupt.
+3. Press **Control + Option + V** once to start a conversation, and just talk. She listens, answers aloud, then listens again. macOS asks once for microphone access. The "listening" sign shows whenever the microphone is open; it is closed while she speaks.
+4. To end: press the keys again, say **"bye"** or **"stop listening"**, or stay quiet. She also stops after 10 minutes or if you hide her. To cut her off mid-sentence, press the keys.
 
 The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.
 

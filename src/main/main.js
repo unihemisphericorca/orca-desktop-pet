@@ -101,6 +101,7 @@ function saveSettings() {
 // hide or show her instantly, from the menu or the keyboard shortcut
 function setHidden(on) {
   hidden = on;
+  if (on && voice) { endConvo(); voice.stopListening(); voice.stopSpeaking(); }     // hidden means not listening
   if (!win || win.isDestroyed()) return;
   win.webContents.send('paused', on);          // stop rendering while hidden
   if (on) { closeMirror(); win.hide(); } else win.showInactive();
@@ -462,8 +463,10 @@ async function askHer(text, max, opts = {}) {
   chatSay('chat-thinking', true);
   const reply = await chat.send(text, max);
   chatSay('chat-reply', reply);
-  if (reply.ok && voiceOn && voice) voice.speak(reply.text);
-  if (reply.ok && reply.remember && !opts.fromLook) proposeMemory(reply.remember, 'she');   // never from screen text
+  if (reply.ok && canSpeak()) voice.speak(reply.text);
+  if (!reply.ok) endConvo(); else resumeAfter(canSpeak());
+  // never from screen text, and not mid-conversation (a box you must click would interrupt hands-free talk)
+  if (reply.ok && reply.remember && !opts.fromLook && !convo) proposeMemory(reply.remember, 'she');
 }
 
 // ---------------------------------------------------------------- her memory
@@ -474,7 +477,8 @@ let offersRefused = 0;
 
 function sayLocal(text, mood) {
   chatSay('chat-reply', { ok: true, mood, text });
-  if (voiceOn && voice) voice.speak(text);
+  if (canSpeak()) voice.speak(text);
+  resumeAfter(canSpeak());
 }
 
 function askedToRemember(text) {
@@ -588,15 +592,61 @@ const VOICE_KEYS = 'Control+Alt+V';
 
 async function toggleListen() {
   if (!voice || !chat || !win || win.isDestroyed() || hidden) return;
-  if (voice.listening) { voice.stopListening(); return; }
+  if (convo) { voice.stopSpeaking(); endConvo('Okay, I stopped listening.'); return; }
   if (!chat.hasKey()) { connectMind(true); return; }
   if (!voice.status().listen) { voice.send('voice-problem', 'notinstalled'); return; }
   if (isMac) {
     const ok = await systemPreferences.askForMediaAccess('microphone');
     if (!ok) { voice.send('voice-problem', 'nomic'); return; }
   }
+  startConvo();
+}
+
+// ---- hands-free conversation
+// One press starts it: she listens, answers aloud, then listens again by herself. The microphone is closed
+// while she speaks. It ends when you press the keys again, say goodbye, stay quiet twice, or after 10 minutes.
+const CONVO_MAX_MS = 10 * 60000;
+const GOODBYE = /^\W*(?:ok(?:ay)?\W+)?(?:good\s?bye|bye(?:\W+bye)?|bye\W+orca|stop listening|that'?s all|that is all|end (?:the )?conversation|(?:talk|see) (?:to )?(?:you|ya) later)(?:\W+orca)?\W*$/i;
+let convo = null;            // { until, quiet, waiting, timer } while a conversation is on
+
+function startConvo() {
+  convo = { until: Date.now() + CONVO_MAX_MS, quiet: 0, waiting: false, timer: null };
+  voice.startListening();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function endConvo(goodbye) {
+  if (!convo) return;
+  clearTimeout(convo.timer);
+  convo = null;
+  voice.stopListening();
+  if (goodbye) sayLocal(goodbye, 'happy');
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+// her turn is over: listen again once she has finished speaking (or after time to read, if she is silent)
+function resumeAfter(spoken) {
+  if (!convo) return;
+  clearTimeout(convo.timer);
+  convo.waiting = spoken;
+  convo.timer = setTimeout(resumeListening, spoken ? 25000 : 3000);
+}
+
+function resumeListening() {
+  if (!convo || voice.listening) return;
+  if (Date.now() > convo.until) { endConvo('We have talked a long while. Press my keys to chat again.'); return; }
+  convo.waiting = false;
   voice.startListening();
 }
+
+ipcMain.on('voice-idle', (e) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || !convo || !convo.waiting) return;
+  clearTimeout(convo.timer);
+  convo.waiting = false;
+  convo.timer = setTimeout(resumeListening, 450);          // a breath, so the end of her voice is not picked up
+});
+
+const canSpeak = () => voiceOn && !!voice && voice.status().speak;
 
 ipcMain.on('voice-audio', (e, samples) => {
   if (win && !win.isDestroyed() && e.sender === win.webContents && voice) voice.audio(samples);
@@ -671,7 +721,17 @@ app.whenReady().then(() => {
   memory = new Memory(dataDir(), log);
   chat.notes = () => memory.prompt();
   voice = new Voice(path.join(dataDir(), 'voice'), log, (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); });
-  voice.onHeard = (text) => { chatSay('voice-heard', { text }); askHer(text); };
+  voice.onHeard = (text) => {
+    chatSay('voice-heard', { text });
+    if (convo && GOODBYE.test(text.trim())) { endConvo('Okay, bye for now!'); return; }
+    if (convo) { convo.quiet = 0; clearTimeout(convo.timer); }
+    askHer(text);
+  };
+  voice.onSilent = () => {                                   // nothing said: try once more, then stop
+    if (!convo) { voice.send('voice-problem', 'nospeech'); return; }
+    if (++convo.quiet >= 2) endConvo('I will be here if you want to talk.');
+    else convo.timer = setTimeout(resumeListening, 300);
+  };
   if (!globalShortcut.register(VOICE_KEYS, toggleListen)) log('listen shortcut is taken by another app');
   if (!globalShortcut.register(LOOK_KEYS, () => startLook('window'))) log('look shortcut is taken by another app');
   // the microphone may be used by the pet's own window and by nothing else
@@ -747,7 +807,7 @@ app.whenReady().then(() => {
       },
       { label: 'Talk to her…', accelerator: CHAT_KEYS, click: showChat },
       voice && voice.status().listen
-        ? { label: 'Listen to me', accelerator: VOICE_KEYS, click: toggleListen }
+        ? { label: convo ? 'End our conversation' : 'Talk with me (hands-free)', accelerator: VOICE_KEYS, click: toggleListen }
         : { label: 'Install her voice…', click: installVoiceHelp },
       { label: 'Her memories…', click: showMemories },
       { label: 'Look at this window…', accelerator: LOOK_KEYS, click: () => startLook('window') },

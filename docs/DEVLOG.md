@@ -1,5 +1,12 @@
 # Development log
 
+## 2026-12-10, version 1.20.0
+
+- Hands-free conversation: Control + Option + V starts it. She listens, answers aloud, then listens again by herself. The microphone is closed while she speaks
+- It ends when you press the keys again, say goodbye ("bye", "stop listening", "that's all"), say nothing twice in a row, hide her, or after 10 minutes
+- During a conversation she does not offer memories, so no box interrupts you ("remember that …" still asks)
+- Tested with a stand-in microphone and brain; not yet with a real voice at the mic
+
 ## 2026-12-10, version 1.19.0
 
 - Her memory, started small and yours. Say "remember that …" and she asks you first; she may also offer one at the end of a reply (at most once every 3 minutes, and she stops offering after 3 refusals). Every memory needs your yes

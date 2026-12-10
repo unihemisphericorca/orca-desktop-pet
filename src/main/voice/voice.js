@@ -83,7 +83,7 @@ class Voice {
       if (m.type !== 'text' || !this.listening) return;
       this.stopListening();
       if (m.text) { this.log('voice: heard something'); if (this.onHeard) this.onHeard(m.text); }
-      else this.send('voice-problem', 'nospeech');
+      else this.silent();
     });
     this.asr.on('exit', () => { this.asr = null; });
     return this.asr;
@@ -99,7 +99,7 @@ class Voice {
     this.send('voice-listening', true);
     this.heardAny = false;
     this.timers.push(setTimeout(() => { if (this.listening) { this.asr && this.asr.postMessage({ type: 'finish' }); } }, LISTEN_MAX_MS));
-    this.timers.push(setTimeout(() => { if (this.listening && !this.heardAny) { this.stopListening(); this.send('voice-problem', 'nospeech'); } }, LISTEN_PATIENCE_MS));
+    this.timers.push(setTimeout(() => { if (this.listening && !this.heardAny) { this.stopListening(); this.silent(); } }, LISTEN_PATIENCE_MS));
   }
 
   // audio from the pet's microphone: Float32Array, 16 kHz, mono
@@ -110,6 +110,9 @@ class Voice {
     if (peak > 0.04) this.heardAny = true;                    // anything above room noise stops the "you said nothing" timer
     this.asr.postMessage({ type: 'audio', samples }, [samples.buffer]);
   }
+
+  // nothing was said
+  silent() { if (this.onSilent) this.onSilent(); else this.send('voice-problem', 'nospeech'); }
 
   stopListening() {
     if (!this.listening) return;
