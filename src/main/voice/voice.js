@@ -3,7 +3,9 @@
 // itself never stalls. Nothing you say is recorded to disk: audio goes mic -> memory -> text.
 const path = require('path');
 const { Worker } = require('worker_threads');
+const fs = require('fs');
 const { paths, status, SPEAKER, SPEED } = require('./files');
+const { speakable } = require('./speakable');
 
 const LISTEN_PATIENCE_MS = 12000;     // gives up if you say nothing
 const LISTEN_MAX_MS = 30000;          // and never listens longer than this
@@ -17,6 +19,9 @@ function sentences(text) {
     if (out.length && (out[out.length - 1].length < 14 || p.length < 10)) out[out.length - 1] += ' ' + p;      // very short bits join their neighbour
     else out.push(p);
   }
+  // a long opening sentence starts at its first comma, so she begins talking sooner
+  const m = out.length && out[0].length > 40 && /^(.{12,}?[,;:])\s+(.{12,})$/.exec(out[0]);
+  if (m) out.splice(0, 1, m[1], m[2]);
   return out;
 }
 
@@ -32,6 +37,15 @@ class Voice {
   }
 
   status() { return status(this.dir); }
+
+  // is this word in her pronunciation list? (read once)
+  known(word) {
+    if (!this.words) {
+      try { this.words = new Set(fs.readFileSync(this.paths.tts.lexicon, 'utf8').split('\n').map((l) => l.slice(0, l.indexOf(' ')).toLowerCase())); }
+      catch (_) { return true; }
+    }
+    return this.words.has(word);
+  }
 
   worker(file, data) {
     const w = new Worker(path.join(__dirname, file), { workerData: { paths: this.paths, speaker: SPEAKER, speed: SPEED, ...data } });
@@ -61,16 +75,18 @@ class Voice {
   }
 
   // Say her reply. Sentences are made one after another and sent to the pet to play as they arrive.
-  async speak(text) {
-    if (!this.status().speak) return;
+  // Each piece is sent with its own words, so they appear as she says them. false = nothing could be said.
+  async speak(text, mood) {
+    if (!this.status().speak) return false;
     const epoch = ++this.speechEpoch;
     const parts = sentences(text);
     for (let i = 0; i < parts.length; i++) {
       let m;
-      try { m = await this.make(parts[i]); } catch (e) { this.log('voice: speak failed', e.message); return; }
-      if (epoch !== this.speechEpoch) return;                // she was interrupted
-      this.send('voice-chunk', { epoch, samples: m.samples, rate: m.rate, last: i === parts.length - 1 });
+      try { m = await this.make(speakable(parts[i], (w) => this.known(w))); } catch (e) { this.log('voice: speak failed', e.message); return i > 0; }
+      if (epoch !== this.speechEpoch) return true;           // she was interrupted
+      this.send('voice-chunk', { epoch, samples: m.samples, rate: m.rate, last: i === parts.length - 1, text: parts[i], mood });
     }
+    return true;
   }
 
   stopSpeaking() { this.speechEpoch++; this.send('voice-stop', true); }

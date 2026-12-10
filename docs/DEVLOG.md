@@ -1,5 +1,14 @@
 # Development log
 
+## 2026-12-10, version 1.20.2
+
+- Quicker replies out loud: her voice loads while you talk or while she thinks, she waits 0.55 s of silence instead of 0.8 s, and a long first sentence starts at its first comma
+- She talks a bit faster (1.18 instead of 1.05)
+- Fix: her voice silently skipped words it did not know ("that's", "what's", numbers, curly apostrophes). They are now rewritten for speaking only
+- Words now appear as she says them, piece by piece
+- No more microphone, ear or "Listening…" signs: while she listens there are only her aura and waves
+- Ask her, by voice or typing, to skip, go back, pause or play ("skip this song"). Uses your existing Spotify connection
+
 ## 2026-12-10, version 1.20.1
 
 - Fix: the signed Mac app could not ask for the microphone (hardened runtime without the audio entitlement), so listening never worked there. Added `tools/entitlements.mac.plist`

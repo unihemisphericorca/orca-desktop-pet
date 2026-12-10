@@ -16,6 +16,10 @@ when you click her.
 
 Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
 
+## Music by asking
+
+With Spotify connected, say or type **"skip this song"**, **"previous song"**, **"pause the music"** or **"play some music"**. These are handled by the app itself and never sent to her brain. Controlling playback needs Spotify Premium. In a spoken conversation, headphones help: music from the speakers can be mistaken for you talking.
+
 ## What she remembers
 
 She remembers only what you approve. Say **"remember that my cat is called Miso"** and she asks first. She may also offer to remember something lasting you told her (a name, a goal); you can say no, and after three refusals she stops offering.
@@ -31,7 +35,7 @@ She can speak her replies and listen to you. Everything runs on your Mac; nothin
 
 1. In the pet's folder, run `npm run voice:install`. It lists the three files (about 140 MB: speaking, listening, and knowing when you stop talking), asks first, checks each against a fixed checksum, and installs them into the app's data folder. Restart the pet.
 2. Menu, **Speak her replies**, turns her voice on or off.
-3. Press **Control + Option + V** once to start a conversation, and just talk. She listens, answers aloud, then listens again. macOS asks once for microphone access. The "listening" sign shows whenever the microphone is open; it is closed while she speaks.
+3. Press **Control + Option + V** once to start a conversation, and just talk. She listens, answers aloud, then listens again. macOS asks once for microphone access. Her aura and waves show while she listens (macOS also shows its orange microphone dot); the microphone is closed while she speaks.
 4. To end: press the keys again, say **"bye"** or **"stop listening"**, or stay quiet. She also stops after 10 minutes or if you hide her. To cut her off mid-sentence, press the keys.
 
 The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.

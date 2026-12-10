@@ -245,11 +245,12 @@ export function createEcho(root, opts = {}) {
       textBox.appendChild(ic);
     }
     // words materialise one after another; long messages speed up so they never feel slow
-    const step = Math.min(0.11, 2.0 / words.length);
+    const step = opts.over ? (opts.over * 0.85) / words.length : Math.min(0.11, 2.0 / words.length);   // over: spread across her voice
+    const lead = opts.over ? 0 : 0.25;
     words.forEach((w, i) => {
       const outer = document.createElement('span');
       outer.className = 'w';
-      outer.style.setProperty('--d', (0.25 + i * step).toFixed(2) + 's');
+      outer.style.setProperty('--d', (lead + i * step).toFixed(2) + 's');
       outer.style.setProperty('--o', (i * 0.025).toFixed(2) + 's');
       const inner = document.createElement('i');
       inner.textContent = w;

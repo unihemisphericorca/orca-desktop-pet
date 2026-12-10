@@ -472,7 +472,9 @@ function voiceCtx() {
   if (ac.state === 'suspended') ac.resume();
   return ac;
 }
+let wordTimers = [], micEndTimer = null;
 function stopVoice() {
+  wordTimers.forEach(clearTimeout); wordTimers = [];
   for (const s of voiceSources) { try { s.stop(); } catch (_) { /* already finished */ } }
   voiceSources.clear(); talking = false; playAt = 0; lastSeen = false;
 }
@@ -486,6 +488,12 @@ function playChunk(c) {
   src.buffer = buf; src.connect(analyser);
   const at = Math.max(ctx.currentTime + 0.04, playAt);
   src.start(at); playAt = at + buf.duration;
+  if (c.text) {                                              // her words appear as this piece starts to sound
+    wordTimers.push(setTimeout(() => {
+      clearTimeout(micEndTimer);
+      echo.say(c.text, c.mood, { over: buf.duration, hold: !c.last });
+    }, Math.max(0, (at - ctx.currentTime) * 1000)));
+  }
   voiceSources.add(src); talking = true; if (c.last) lastSeen = true;
   src.onended = () => {
     voiceSources.delete(src);
@@ -540,16 +548,15 @@ const VOICE_PROBLEMS = {
   'look-failed': ["I couldn't look just now.", 'sad']
 };
 if (window.pet && window.pet.voice) {
-  let endTimer = null;
   window.pet.voice.onChunk(playChunk);
   window.pet.voice.onStop(stopVoice);
   window.pet.voice.onListening((on) => {
-    clearTimeout(endTimer);
-    if (on) { stopVoice(); startMic(); echo.say('Listening…', 'curious', { icon: '\u{1F399}\u{FE0F}', hold: true }); }
-    else { stopMic(); endTimer = setTimeout(() => echo.hush(), 500); }     // heard-text or a problem normally follows and replaces it
+    clearTimeout(micEndTimer);
+    if (on) { stopVoice(); startMic(); echo.hush(); echo.ambient(true, 'happy'); }        // just her aura and waves: she is listening
+    else { stopMic(); micEndTimer = setTimeout(() => echo.ambient(false), 500); }         // words or a problem normally follow first
   });
-  window.pet.voice.onHeard((h) => { clearTimeout(endTimer); echo.say(h.text, 'neutral', { icon: '\u{1F442}', hold: true }); });
-  window.pet.voice.onProblem((why) => { clearTimeout(endTimer); const [t, m] = VOICE_PROBLEMS[why] || VOICE_PROBLEMS.nospeech; echo.say(t, m); });
+  window.pet.voice.onHeard((h) => { clearTimeout(micEndTimer); echo.say(h.text, 'neutral', { hold: true }); });
+  window.pet.voice.onProblem((why) => { clearTimeout(micEndTimer); const [t, m] = VOICE_PROBLEMS[why] || VOICE_PROBLEMS.nospeech; echo.say(t, m); });
 }
 
 // everything the menu can ask for

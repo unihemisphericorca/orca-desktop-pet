@@ -11,7 +11,7 @@ const recognizer = new sherpa.OfflineRecognizer({
   modelConfig: { transducer: { encoder: a.encoder, decoder: a.decoder, joiner: a.joiner }, tokens: a.tokens, numThreads: 3, provider: 'cpu', debug: 0, modelType: 'nemo_transducer' }
 });
 const vad = new sherpa.Vad({
-  sileroVad: { model: workerData.paths.vad, threshold: 0.5, minSilenceDuration: 0.8, minSpeechDuration: 0.25, windowSize: WINDOW, maxSpeechDuration: 25 },
+  sileroVad: { model: workerData.paths.vad, threshold: 0.5, minSilenceDuration: 0.55, minSpeechDuration: 0.25, windowSize: WINDOW, maxSpeechDuration: 25 },
   sampleRate: RATE, numThreads: 1, debug: false
 }, 40);
 let buffer = new sherpa.CircularBuffer(40 * RATE);

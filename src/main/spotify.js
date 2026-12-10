@@ -290,6 +290,8 @@ class Spotify {
       const playing = r.body && r.body.is_playing;
       endpoint = playing ? '/me/player/pause' : '/me/player/play';
       method = 'PUT';
+    } else if (act === 'pause' || act === 'play') {
+      endpoint = '/me/player/' + act; method = 'PUT';
     } else if (act === 'next') { endpoint = '/me/player/next'; method = 'POST'; }
     else if (act === 'prev') { endpoint = '/me/player/previous'; method = 'POST'; }
     else return { ok: false };

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SPEAKER = 1;      // the voice you chose (KittenTTS speaker 1)
-const SPEED = 1.05;
+const SPEED = 1.18;
 
 function paths(dir) {
   return {

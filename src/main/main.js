@@ -13,6 +13,7 @@ const { OrcaChat } = require('./orca-chat');
 const { Voice } = require('./voice/voice');
 const { look } = require('./screen/look');
 const { Memory } = require('./memory');
+const { musicCommand } = require('./music-words');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
@@ -460,13 +461,26 @@ ipcMain.on('chat-submit', (e, text) => {
 async function askHer(text, max, opts = {}) {
   if (voice) voice.stopSpeaking();
   if (!opts.fromLook && askedToRemember(text)) return;
+  const music = !opts.fromLook && musicCommand(text);
+  if (music) { playerCommand(music); return; }
   chatSay('chat-thinking', true);
+  if (canSpeak()) voice.ensureTts();            // load her voice while she thinks
   const reply = await chat.send(text, max);
-  chatSay('chat-reply', reply);
-  if (reply.ok && canSpeak()) voice.speak(reply.text);
+  deliver(reply);
   if (!reply.ok) endConvo(); else resumeAfter(canSpeak());
   // never from screen text, and not mid-conversation (a box you must click would interrupt hands-free talk)
   if (reply.ok && reply.remember && !opts.fromLook && !convo) proposeMemory(reply.remember, 'she');
+}
+
+// ---------------------------------------------------------------- music by asking
+async function playerCommand(act) {
+  if (!spotify || !spotify.isConnected()) { sayLocal('Connect Spotify in my menu first, then I can do that.', 'shy'); return; }
+  let r;
+  try { r = await spotify.control(act); } catch (e) { r = { ok: false }; }
+  if (r.ok) sayLocal({ next: 'Skipping!', prev: 'Going back!', pause: 'Paused.', play: 'Music time!' }[act], 'happy');
+  else if (r.status === 403) sayLocal('Spotify would not let me. Controlling songs needs Premium.', 'sad');
+  else if (r.status === 404) sayLocal('I cannot find a player. Start a song in Spotify first.', 'curious');
+  else sayLocal('That did not work. Try again?', 'sad');
 }
 
 // ---------------------------------------------------------------- her memory
@@ -475,9 +489,14 @@ async function askHer(text, max, opts = {}) {
 let lastOffer = 0;
 let offersRefused = 0;
 
+// show her answer. When she says it aloud, the words travel with the sound and appear as she speaks them.
+function deliver(reply) {
+  if (!reply.ok || !canSpeak()) { chatSay('chat-reply', reply); return; }
+  voice.speak(reply.text, reply.mood).then((said) => { if (!said) chatSay('chat-reply', reply); });
+}
+
 function sayLocal(text, mood) {
-  chatSay('chat-reply', { ok: true, mood, text });
-  if (canSpeak()) voice.speak(text);
+  deliver({ ok: true, mood, text });
   resumeAfter(canSpeak());
 }
 
@@ -611,6 +630,7 @@ let convo = null;            // { until, quiet, waiting, timer } while a convers
 
 function startConvo() {
   convo = { until: Date.now() + CONVO_MAX_MS, quiet: 0, waiting: false, timer: null };
+  if (canSpeak()) voice.ensureTts();            // load her voice while you talk, not after
   voice.startListening();
   if (rebuildTrayMenu) rebuildTrayMenu();
 }
