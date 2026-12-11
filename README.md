@@ -224,7 +224,8 @@ The glass card can show what you're playing and control it. This needs your own 
 Client ID — about three minutes of setup, and it's free.
 
 **Spotify requires this because the app never sees your password.** You log in on
-Spotify's own website; the app just receives permission to read your playback. No client
+Spotify's own website; the app just receives permission to see and control what is
+playing, and to read your playlist names so she can switch to one. No client
 secret is used or stored, which is the correct (and only sensible) pattern for a desktop
 app — anyone can unzip an `.exe`, so shipping a secret in it would leak it.
 
