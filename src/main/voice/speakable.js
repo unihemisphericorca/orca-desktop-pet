@@ -32,4 +32,4 @@ function speakable(text, known) {
   }).replace(/\s+([,.!?;:])/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
-module.exports = { speakable };
+module.exports = { speakable, number };

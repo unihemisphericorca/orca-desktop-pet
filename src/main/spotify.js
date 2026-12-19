@@ -284,6 +284,13 @@ class Spotify {
   }
 
   // louder or quieter, 15 steps of 100 at a time
+  async volumeNow() {
+    const r = await this.api('/me/player');
+    const d = r.body && r.body.device;
+    return d && d.supports_volume !== false ? { playing: !!r.body.is_playing, volume: d.volume_percent } : null;
+  }
+  setVolume(v) { return this.api('/me/player/volume?volume_percent=' + Math.round(v), 'PUT'); }
+
   async volume(step) {
     const r = await this.api('/me/player');
     const d = r.body && r.body.device;

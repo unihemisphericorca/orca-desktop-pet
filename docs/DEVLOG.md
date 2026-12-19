@@ -1,5 +1,74 @@
 # Development log
 
+## 2026-12-20, version 1.27.0
+
+**Done**
+- "Orca" alone calls and interrupts her; every request starts with her name, and after answering she waits for it again. It counts only
+  when used as a name (start or end of a sentence), not when talking about orcas. The small model listens, the better one
+  confirms doubtful cases (`voice/wake-words.js`, `wake-worker.js`). On by default, so the microphone stays open while
+  she is not hidden and the Mac is unlocked. Any other talking no longer stops her (option in Settings, Listening).
+- "Stop", "be quiet", "enough": silence at once, without an answer. Also: click her while she talks, or menu, Stop talking.
+- Words in pictures (`read/picture.js`): in an article, chat or note she reads a picture's words in its place. "What does this picture
+  say?" reads the biggest picture in view. A window with no readable text, and scanned PDFs, are read the same way. Only that piece of
+  the window is looked at, on this Mac (macOS Vision), in memory, never saved. Needs Screen Recording. She does not describe photos in
+  detail: at most its description or a few words macOS recognises.
+- Menu cut to seven items; the rest is under Settings.
+
+**Limits:** figures inside normal PDFs are not read; pictures a website marks as decoration are invisible to her.
+**Not tested:** a real voice, Brave, Claude, Obsidian and Preview live.
+
+## 2026-12-20, version 1.26.0
+
+**Done**
+- "Can you read this?" in any wording reads the window in front; naming the app is never needed. Other wordings go to her
+  chat mind, which can answer `[do: read]`.
+- She begins with what is visible, not at the top, and no longer asks first on long pages (menu option, now off).
+  In a chat: the answer that fills most of the screen. Not an article: the words in view. Nothing in front: the next visible window.
+- She scrolls every window she reads: web pages, notes, PDFs in a browser (by matching words), PDFs in Preview (scroll bar,
+  by page and height), Mac text windows. A PDF asked for by name is opened in Preview first.
+- If you scroll, she leaves the page alone for 7 seconds, then follows again (before: never again).
+- Fixed: text scrolled off the top is reported as a 1 px strip and counted as visible; toolbar height was a fixed guess;
+  Preview was asked for all its text (over 25 s), now only for page places.
+
+**Tested in real windows (test pages, silent voice):** article 23/23 sentences in view, from the middle 23/23, chat-style page
+23/23 twice, dashboard 17/18. **Simulated only:** Preview (40/40), the pause after you scroll, PDF and note matching (0 on a wrong page in
+3 PDFs). **Not tested:** real Preview, Brave, Obsidian, Word, TextEdit; the Mac was locked, which blocks Accessibility.
+
+## 2026-12-19, version 1.25.0
+
+- Speak while she talks and she stops and listens, without "Hello Orca" (menu: Stop and listen when I speak, on by default). The microphone is open during her turn and the conversation after it. She tells your voice from her own by the words she is saying (`voice/turns.js`). With music playing only words like stop, wait or Orca count, so singers do not stop her. "Wow" or "mm-hm" does not stop her for long
+- She waits for the end of your thought: about 1.3 s of silence, longer when the sentence is unfinished ("read the part about, um"), and at once for commands she knows
+- She no longer goes back to reading by herself after you interrupt: she asks "Shall I carry on reading?" and stays quiet if you do not answer
+- Reads from more places: the newest answer in Claude or ChatGPT (`read/chat.js`), PDFs open in Preview, the browser or Obsidian, or by name ("the PDF called ..."), and Word, RTF, OpenDocument and text files (`read/file.js`). "Read page five". A web PDF is fetched once more from its own address and deleted after reading
+- Fix: the first words after she noticed you could be lost
+- Tested: interrupting with five computer voices, her own voice leaking back at four levels, a pause mid-sentence, a singer, a knock; three public PDFs; picking in the real Claude window (by counts). Not yet: a real voice over real speakers, Preview, Word, ChatGPT, a web PDF
+- Limits: at most 400 pages of a PDF, scanned PDFs have no words to read, PDFs do not scroll along
+
+## 2026-12-19, version 1.24.0
+
+- Reads only the part you want: "only read the pricing section", "start at the conclusion", "the second part", "the first two paragraphs", "everything except the background", "just the main points" (each heading and the sentence its part opens with). Works while she reads too. Your words are matched to headings, then to paragraphs, with plain rules on this Mac (`read/where.js`)
+- Asks instead of guessing: on a page over about 900 words, when no part fits, or when two fit, she names the parts and listens for your answer. Also in the menu: Read to me, Start at. Can be turned off
+- "Hello Orca" (`voice/wake-worker.js`): menu, off by default because the microphone stays open. She falls quiet, takes the rest of your sentence, and goes back to reading if you say nothing more. Uses the two listening models already installed. Not while hidden or with the Mac locked
+- Spotify goes down to a fifth of your volume while you or she talk (`duck.js`), through the Spotify app (macOS asks once), or the web connection when music plays elsewhere
+- Fix: asking to read twice in a row cancelled the first request
+- Tested: request wording, reading flow against a simulated page, wake phrase with five computer voices (20 of 20 in quiet; 18 of 20 woke with quiet speech behind, 11 of 20 with loud speech), 30 phrases that should not call her (0 accepted), Spotify logic against a stand-in. Not yet: a real voice, real speakers and microphone, real Spotify, a live page
+
+## 2026-12-19, version 1.23.1
+
+- Fix: in Obsidian she read the status bar ("2 backlinks, 6 properties…") instead of the note. The open note is now read from its file, without Markdown signs, properties, code or pictures. Notes in a Private folder are refused
+- Fix: a request to read that the app did not recognise went to her brain, which took a screenshot. More ways of asking are understood, and reading never goes through a picture
+- A few labels no longer count as an article. If the front window has none, she tries the browser window behind it
+
+## 2026-12-19, version 1.23.0
+
+- She reads articles to you: say "read this article for me" (Control + Option + V first), press Control + Option + R, or use the menu, **Read to me**. She works out what is the article and leaves out menus, ads, captions, comments and "related" lists. Select text first and she reads only that
+- The words come from macOS Accessibility, like VoiceOver: no screenshots. They are spoken on your Mac and go nowhere else, not to her mind and not to the log. Her reader (`native/orca-read.swift`) can read a window and scroll it; it cannot click or type. Password managers, private windows and sign-in pages are refused
+- The page scrolls along with her. Scroll it yourself and she keeps reading but leaves the page alone until you say "follow along"
+- While she reads: Control + Option + R pauses and continues, Control + Option + Left/Right goes back or skips a paragraph. Or press Control + Option + V and say pause, continue, skip, next section, go back, slower, faster, stop
+- New clearer voice (Kokoro, five to choose from) and more accurate listening (Parakeet 0.6B). Menu, **Her voice**: pick a voice and speed, or go back to her first voice
+- Pronunciation: sentences are turned into exact sounds first (`pronounce.js`), with numbers, acronyms, word endings and names. Words missing from the dictionary are sounded out by rules learned from it (`tools/make-sounds.js`). Menu, Her voice, **Teach her a word**
+- Tested: what she picks on real news, blog and Wikipedia pages in Chromium; reading, pausing, skipping and scrolling against a simulated page. Not yet: a live Brave window, a real voice at the mic
+
 ## 2026-12-10, version 1.22.0
 
 - She understands requests in any wording: when a phrase is not one the app knows, her brain answers with an action tag and the app carries it out. Never from screen text

@@ -29,10 +29,14 @@ contextBridge.exposeInMainWorld('pet', {
   onChatReply: (cb) => ipcRenderer.on('chat-reply', (_e, reply) => cb(reply)),
   voice: {
     audio: (samples) => ipcRenderer.send('voice-audio', samples),
+    hush: () => ipcRenderer.send('voice-hush'),
+    onHush: (cb) => ipcRenderer.on('voice-hush', () => cb()),
     idle: () => ipcRenderer.send('voice-idle'),
+    started: (epoch, n) => ipcRenderer.send('voice-started', epoch, n),
     onChunk: (cb) => ipcRenderer.on('voice-chunk', (_e, c) => cb(c)),
     onStop: (cb) => ipcRenderer.on('voice-stop', () => cb()),
     onListening: (cb) => ipcRenderer.on('voice-listening', (_e, on) => cb(on)),
+    onWake: (cb) => ipcRenderer.on('voice-wake', (_e, on) => cb(on)),
     onHeard: (cb) => ipcRenderer.on('voice-heard', (_e, h) => cb(h)),
     onProblem: (cb) => ipcRenderer.on('voice-problem', (_e, why) => cb(why))
   },

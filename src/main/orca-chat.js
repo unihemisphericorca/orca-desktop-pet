@@ -29,6 +29,7 @@ function readAction(words) {
   const t = String(words).trim();
   const low = t.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(ACTS, low)) return { act: ACTS[low] };
+  if (/^read\b/.test(low)) return { act: 'read' };
   if (low === 'look' || low === 'look screen') return { act: 'look', mode: low === 'look' ? 'window' : 'screen' };
   const swim = /^swim\s+(laptop\s+)?(middle|left|right|top|bottom|top left|top right|bottom left|bottom right)$/.exec(low);
   if (swim) return { act: 'body', name: 'goto:' + swim[2], laptop: !!swim[1] };

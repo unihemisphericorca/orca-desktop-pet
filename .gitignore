@@ -16,3 +16,6 @@ settings.json
 
 # her voice files are installed by npm run voice:install
 /voice/
+
+# built by `npm run reader`
+native/orca-read

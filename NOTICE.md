@@ -22,6 +22,8 @@ Using the project or its idea? Please credit:
 | [KittenTTS](https://github.com/KittenML/KittenTTS) nano model (Apache-2.0), packaged by k2-fsa | Her speaking voice |
 | [NeMo Parakeet TDT 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA (CC-BY-4.0), packaged by k2-fsa | Her listening (speech to text) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) | Knows when you stop talking |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 model (Apache-2.0), packaged by k2-fsa | Her clearer speaking voice (downloaded, not shipped) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC-BY-4.0), packaged by k2-fsa | More accurate listening (downloaded, not shipped) |
 | English word list from [Kokoro](https://github.com/hexgrad/kokoro) / misaki (Apache-2.0) | `assets/voice/lexicon-us-en.txt.gz`, how her voice pronounces words |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research | The chat-only brain she talks through (separate, runs in Docker on your Mac) |
 | [Spotify Web API](https://developer.spotify.com) | Optional music card (not endorsed by Spotify) |

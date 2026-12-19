@@ -538,6 +538,11 @@ function playChunk(c) {
       echo.say(c.text, c.mood, { over: buf.duration, hold: !c.last });
     }, Math.max(0, (at - ctx.currentTime) * 1000)));
   }
+  if (c.n !== undefined) {
+    echo.ambient(false);                                     // her thinking rings stop; no words are shown over the article
+    // reading an article: say which sentence is sounding, so the page can follow
+    wordTimers.push(setTimeout(() => window.pet.voice.started(c.epoch, c.n), Math.max(0, (at - ctx.currentTime) * 1000)));
+  }
   voiceSources.add(src); talking = true; if (c.last) lastSeen = true;
   src.onended = () => {
     voiceSources.delete(src);
@@ -558,10 +563,22 @@ function voiceMouth(dt) {
   voiceJaw = spring(voiceJaw, target, dt, 16);
 }
 
-let mic = null;
+let mic = null, micWanted = false, micOpening = false, waking = false;
+// Keeping a Bluetooth headset's microphone open makes everything you hear sound like a phone call, so while she only
+// waits for her name the Mac's own microphone is used instead, when there is one.
+async function micChoice() {
+  if (!waking) return {};
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  const usual = all.find((d) => d.deviceId === 'default');
+  const own = all.find((d) => d.deviceId !== 'default' && /built-?in|macbook|imac/i.test(d.label));
+  return usual && own && /airpods|buds|bluetooth|headset|headphones|beats|bose|sony|jabra/i.test(usual.label) ? { deviceId: { exact: own.deviceId } } : {};
+}
 async function startMic() {
+  micWanted = true;
+  if (mic || micOpening) return;
+  micOpening = true;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, ...(await micChoice()) } });
     const ctx = new AudioContext({ sampleRate: 16000 });
     const source = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(2048, 1, 1);
@@ -569,11 +586,15 @@ async function startMic() {
     const quiet = ctx.createGain(); quiet.gain.value = 0;        // keeps the node running without playing you back
     source.connect(proc); proc.connect(quiet); quiet.connect(ctx.destination);
     mic = { stream, ctx, proc };
+    stream.getTracks()[0].onended = () => { stopMic(); if (waking) setTimeout(() => { if (waking) startMic(); }, 1500); };       // unplugged: use what is left
   } catch (_) {
     echo.say("I can't use the microphone. Allow it in System Settings, Privacy and Security, Microphone.", 'sad');
   }
+  micOpening = false;
+  if (!micWanted) stopMic();
 }
 function stopMic() {
+  micWanted = false;
   if (!mic) return;
   mic.proc.disconnect();
   mic.stream.getTracks().forEach((t) => t.stop());
@@ -589,6 +610,17 @@ const VOICE_PROBLEMS = {
   'look-guarded-screen': ["Something private is open, so I won't look at the whole screen. Try just one window?", 'shy'],
   'look-nopermission': ["I need Screen Recording allowed for me in System Settings, Privacy and Security.", 'sad'],
   'look-ocrfailed': ["I couldn't read that one.", 'sad'],
+  'read-nowindow': ["I can't find a window to read.", 'sleepy'],
+  'read-guarded': ["That one is private, so I'm not reading it.", 'shy'],
+  'read-noarticle': ["I can't find words to read here. Select the text and ask me again?", 'curious'],
+  'read-nowords': ["I looked, but I can't find words in it.", 'curious'],
+  'read-nofound': ["I can't find a file with that name. Open it and ask me again?", 'curious'],
+  'read-notopen': ["I can't see that one open. Open it and ask me again?", 'curious'],
+  'read-scanned': ["I looked at that PDF's pages, but I can't make out any words.", 'shy'],
+  'read-webpdf': ["This website won't give me the PDF. Download it, open it, and ask me again?", 'shy'],
+  'read-nofile': ["I can't open that file. Allow me to use that folder in System Settings, Privacy and Security, Files and Folders.", 'shy'],
+  'read-notrust': ["I need Accessibility allowed for me in System Settings, Privacy and Security. Then ask me again.", 'shy'],
+  'read-failed': ["I couldn't read that page just now.", 'sad'],
   'look-failed': ["I couldn't look just now.", 'sad']
 };
 if (window.pet && window.pet.voice) {
@@ -597,8 +629,10 @@ if (window.pet && window.pet.voice) {
   window.pet.voice.onListening((on) => {
     clearTimeout(micEndTimer);
     if (on) { attend(true); stopVoice(); startMic(); echo.hush(); echo.ambient(true, 'happy'); }        // just her aura and waves: she is listening
-    else { stopMic(); micEndTimer = setTimeout(() => echo.ambient(false), 500); }         // words or a problem normally follow first
+    else { if (!waking) stopMic(); micEndTimer = setTimeout(() => echo.ambient(false), 500); }         // words or a problem normally follow first
   });
+  window.pet.voice.onHush(() => { clearTimeout(micEndTimer); stopVoice(); echo.ambient(false); echo.hush(); });
+  window.pet.voice.onWake((on) => { waking = on; if (on) startMic(); else stopMic(); });
   window.pet.voice.onHeard((h) => { clearTimeout(micEndTimer); echo.say(h.text, 'neutral', { hold: true }); });
   window.pet.voice.onProblem((why) => { clearTimeout(micEndTimer); const [t, m] = VOICE_PROBLEMS[why] || VOICE_PROBLEMS.nospeech; echo.say(t, m); });
 }
@@ -1268,7 +1302,8 @@ canvas.addEventListener('pointerup', (e) => {
       : e.clientY >= H - 8 ? 'down' : e.clientY <= 8 ? 'up' : null;
     if (edge) goCross(edge);
   } else {
-    if (state.name === S.NUDGE || state.name === S.FOLLOW) goExplore();     // click: back to swimming
+    if (talking) window.pet.voice.hush();       // a click while she talks: quiet
+    else if (state.name === S.NUDGE || state.name === S.FOLLOW) goExplore();     // click: back to swimming
     else if (held) release();       // click again: bubble away, she swims free
     else hold();                    // first click: bubble appears, she stays put
   }
