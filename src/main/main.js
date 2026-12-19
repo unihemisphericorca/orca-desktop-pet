@@ -15,6 +15,15 @@ const { look } = require('./screen/look');
 const { Memory } = require('./memory');
 const { execFile } = require('child_process');
 const { musicCommand, swimCommand } = require('./music-words');
+const { Reader } = require('./read/reader');
+const { Helper } = require('./read/helper');
+const { readCommand, pictureCommand } = require('./read/words');
+const { outline } = require('./read/where');
+const { called } = require('./voice/wake-words');
+const { nod, yoursOnly, control, hush } = require('./voice/turns');
+const { Duck } = require('./duck');
+const { appWindows } = require('./screen/windows');
+const { VOICES } = require('./voice/files');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
 function log(...a) {
   try {
@@ -38,6 +47,9 @@ let chat = null;
 let voice = null;
 let memory = null;
 let memoryWin = null;
+let reader = null;          // reads articles aloud
+let readFollow = true;      // scroll the page along while reading
+let voiceStyle = { engine: 'kokoro', voice: 'heart', speed: 1 };
 let voiceOn = true;         // speak her replies aloud (once her voice is installed)
 let rebuildTrayMenu = null;   // rebuilt so the Spotify label reflects the current state
 
@@ -85,6 +97,11 @@ const NUDGE_CHOICES = [[0, 'Off'], [30, 'Every 30 minutes'], [45, 'Every 45 minu
 let nudgeMinutes = 45;       // water, posture and break reminders
 const HIDE_KEYS = 'Control+Alt+O';     // on a Mac: Control + Option + O
 let trayMenu = null;         // also opened by right-clicking the orca
+const SPEEDS = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
+let duckOn = true, duck = null;      // Spotify goes down while you or she talk
+let askLong = false;         // a long page: she asks where to start, instead of starting with what you can see
+let bargeOn = false;         // also stop for anything you say, without her name
+let wakeOn = true;           // "Orca" calls her and interrupts her. The microphone stays open for it (not while hidden or locked)
 const settingsFile = () => path.join(dataDir(), 'settings.json');
 function loadSettings() {
   try {
@@ -94,19 +111,30 @@ function loadSettings() {
     if (typeof saved.moods === 'boolean') moods = saved.moods;
     if (NUDGE_CHOICES.some(([m]) => m === saved.nudge)) nudgeMinutes = saved.nudge;
     if (typeof saved.voiceOn === 'boolean') voiceOn = saved.voiceOn;
+    if (typeof saved.readFollow === 'boolean') readFollow = saved.readFollow;
+    if (typeof saved.askFirst === 'boolean') askLong = saved.askFirst;
+    if (typeof saved.duckOn === 'boolean') duckOn = saved.duckOn;
+    if (typeof saved.anyVoice === 'boolean') bargeOn = saved.anyVoice;
+    if (typeof saved.callByName === 'boolean') wakeOn = saved.callByName;
+    const v = saved.voiceStyle || {};
+    if (v.engine === 'kitten') voiceStyle.engine = 'kitten';
+    if (VOICES.some(([id]) => id === v.voice)) voiceStyle.voice = v.voice;
+    if (SPEEDS.includes(v.speed)) voiceStyle.speed = v.speed;
   } catch (e) { /* first run */ }
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes, voiceOn }, null, 2)); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes, voiceOn, readFollow, askFirst: askLong, callByName: wakeOn, anyVoice: bargeOn, duckOn, voiceStyle }, null, 2)); }
   catch (e) { log('could not save settings', String(e)); }
 }
 // hide or show her instantly, from the menu or the keyboard shortcut
 function setHidden(on) {
   hidden = on;
+  if (on && reader) { if (reader.state === 'asking') reader.stop(); reader.pause(); }
   if (on && voice) { endConvo(); voice.stopListening(); voice.stopSpeaking(); }     // hidden means not listening
   if (!win || win.isDestroyed()) return;
   win.webContents.send('paused', on);          // stop rendering while hidden
   if (on) { closeMirror(); win.hide(); } else win.showInactive();
+  refreshEar();
   if (rebuildTrayMenu) rebuildTrayMenu();
 }
 
@@ -459,7 +487,25 @@ ipcMain.on('chat-submit', (e, text) => {
 });
 
 // one message to her, by typing or by voice; her answer is shown (and spoken, if her voice is on)
+// silence, at once: "Orca, stop", a click on her while she talks, or Stop talking in the menu
+function hushNow() {
+  turn++; offered = false; cutOff = false; caught = null;
+  clearTimeout(askTimer);
+  if (reader) reader.stop();
+  voice.stopSpeaking();
+  endConvo();
+  chatSay('voice-hush', true);
+}
+ipcMain.on('voice-hush', (e) => { if (voice && win && !win.isDestroyed() && e.sender === win.webContents) hushNow(); });
+
 async function askHer(text, max, opts = {}) {
+  if (!opts.fromLook && hush(text) && (Date.now() - busyAt < 60000 || (reader && reader.state !== 'off') || !musicCommand(text))) { hushNow(); return; }
+  if (!opts.fromLook && reader && reader.state === 'asking' && answerWhere(text)) return;
+  const pic = !opts.fromLook && pictureCommand(text);
+  if (pic) { startPicture(pic); return; }
+  const read = !opts.fromLook && readCommand(text, !!reader && reader.active);      // before music: "pause" means the reading
+  if (read) { readingCommand(read); return; }
+  if (reader) reader.pause();                   // you are talking about something else: she keeps your place
   if (voice) voice.stopSpeaking();
   if (!opts.fromLook && askedToRemember(text)) return;
   const music = !opts.fromLook && musicCommand(text);
@@ -468,7 +514,12 @@ async function askHer(text, max, opts = {}) {
   if (swim) { moveBody(swim); sayLocal('On my way!', 'happy'); return; }
   chatSay('chat-thinking', true);
   if (canSpeak()) voice.ensureTts();            // load her voice while she thinks
-  const reply = await chat.send(text, max);
+  const mine = ++turn;
+  thinking++;
+  refreshEar();
+  let reply;
+  try { reply = await chat.send(text, max); } finally { thinking--; }
+  if (mine !== turn) return;                    // you went on talking: your newer words are answered instead
   // she understood a request in other words; never from screen text, which could be written to trick her
   if (reply.ok && reply.action && !opts.fromLook) { doAction(reply, text); return; }
   deliver(reply);
@@ -477,8 +528,130 @@ async function askHer(text, max, opts = {}) {
   if (reply.ok && reply.remember && !opts.fromLook && !convo) proposeMemory(reply.remember, 'she');
 }
 
+// ---------------------------------------------------------------- reading to you
+// "Can you read this?" in any wording, Control+Option+R, or the menu. The words come from the window through macOS
+// Accessibility (no screenshots), are spoken on this Mac, and go nowhere else: not to her mind, not to the log.
+const READ_KEYS = 'Control+Alt+R';
+const SKIP_KEYS = 'Control+Alt+Right', BACK_KEYS = 'Control+Alt+Left';
+
+const startPicture = (want = {}) => startReading(null, null, want);       // "what does this picture say?", "what is in this photo?"
+async function startReading(want = {}, src = null, picture = null) {
+  if (!reader || !voice || !win || win.isDestroyed() || hidden) return;
+  if (!voice.status().speak) { voice.send('voice-problem', 'notinstalled'); return; }
+  endConvo();                                                // the microphone stays closed while she reads
+  if (!isMac || !reader.helper.installed()) { chatSay('voice-problem', 'read-failed'); return; }
+  if (!systemPreferences.isTrustedAccessibilityClient(true)) { chatSay('voice-problem', 'read-notrust'); return; }       // macOS shows its own question
+  chatSay('chat-thinking', true);
+  voice.ensureTts();
+  let r;
+  try { r = picture ? await reader.picture(picture) : await reader.start(want, src); } catch (e) { log('read failed', String(e && e.message || e)); reader.stop(); r = { ok: false, why: 'failed' }; }
+  if (r.says) sayLocal(r.says, 'curious');
+  else if (!r.ok && r.why === 'noshot') chatSay('voice-problem', 'look-nopermission');
+  else if (!r.ok && r.why !== 'stopped') chatSay('voice-problem', ['nowindow', 'nowords', 'guarded', 'noarticle', 'notrust', 'nofile', 'nofound', 'notopen', 'scanned', 'webpdf'].includes(r.why) ? 'read-' + r.why : 'read-failed');
+  else if (r.ask) askWhere(r.ask);
+}
+
+// "the PDF called ...": opened on your screen first, so you can follow along. Resolves to its window, or null
+async function showFile(file) {
+  const before = (await appWindows(process.pid))[0];
+  const bad = await new Promise((res) => execFile('open', /\.pdf$/i.test(file) ? ['-a', 'Preview', file] : [file], (e) => res(!!e)));
+  if (bad) return null;
+  const name = path.basename(file).replace(/\.\w+$/, '').normalize('NFC').toLowerCase();
+  for (let n = 0; n < 24; n++) {
+    await new Promise((r) => setTimeout(r, 350));
+    const w = (await appWindows(process.pid))[0];
+    if (w && (w.name.normalize('NFC').toLowerCase().includes(name) || (n > 8 && (!before || w.id !== before.id)))) { await new Promise((r) => setTimeout(r, 700)); return w; }
+  }
+  return null;
+}
+
+// the page is long, or she is not sure which part you mean: she asks, then listens for your answer
+let askMisses = 0, askTimer = null;
+function askWhere(text) {
+  askMisses = 0;
+  clearTimeout(askTimer);
+  askTimer = setTimeout(() => { if (reader.state === 'asking') { endConvo(); reader.stop(); } }, 3 * 60000);      // an old question must not swallow what you say later
+  if (voice.status().listen && systemPreferences.getMediaAccessStatus('microphone') === 'granted') newConvo();
+  sayLocal(text, 'curious');
+}
+// true when what you said was an answer (or another try at one)
+function answerWhere(text) {
+  const r = reader.reply(text);
+  if (r === true || r === 'back') { endConvo(); return true; }
+  if (r === 'stopped') { endConvo(); sayLocal('Okay, not now.', 'happy'); return true; }
+  if (r && r.ask) { askWhere(r.ask); return true; }
+  if (musicCommand(text) || swimCommand(text)) { reader.stop(); return false; }
+  if (++askMisses < 2) sayLocal("I didn't catch which part. Say its number, or say, from the top.", 'curious');
+  else { endConvo(); sayLocal(ASK_LATER, 'shy'); }
+  return true;
+}
+const ASK_LATER = 'Press Control, Option, R to start at the top, or pick a part in my menu, under Read to me.';
+
+function readingCommand(c) {
+  cutOff = false;
+  if (c.act === 'read') { startReading(c.want, c.src); return; }
+  if (!reader) return;
+  if (c.act === 'goto') { const r = reader.go(c.want); if (r.ask) askWhere(r.ask); else endConvo(); return; }
+  if (c.act === 'stop') { hushNow(); return; }
+  offered = false;
+  if (c.act === 'pause') { reader.pause(); endConvo(); chatSay('chat-reply', { ok: true, mood: 'neutral', text: 'Paused. Say, Orca, continue.' }); return; }
+  endConvo();
+  if (c.act === 'resume') reader.resume();
+  else if (c.act === 'skip') reader.skip(c.by);
+  else if (c.act === 'back') reader.back();
+  else if (c.act === 'speed') { const i = SPEEDS.indexOf(voiceStyle.speed); chooseStyle({ speed: SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i + c.by))] }); reader.resume(); }
+  else if (c.act === 'follow' || c.act === 'stay') { chooseFollow(c.act === 'follow'); reader.resume(); }
+}
+
+function readKey() {
+  if (!reader) return;
+  if (reader.state === 'asking') { endConvo(); reader.top(); } else if (reader.active) { endConvo(); reader.toggle(); } else if (reader.state === 'off') startReading();
+}
+
+function chooseStyle(change) {
+  const was = voice ? voice.engine() : '';
+  Object.assign(voiceStyle, change);
+  if (voice) {
+    const reading = reader && reader.state === 'reading';
+    if (reading) reader.pause();
+    voice.setStyle(voiceStyle);
+    if (reading) setTimeout(() => reader.resume(), voice.engine() === was ? 0 : 300);
+  }
+  saveSettings();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+function chooseFollow(on) {
+  readFollow = on;
+  if (reader) { if (on) reader.followAgain(); else reader.follow = false; }
+  saveSettings();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+const readingParts = () => (reader && (reader.active || reader.state === 'asking') ? (reader.options.length ? reader.options : outline(reader.lines, reader.title).parts).slice(0, 30) : []);
+
+function readingChanged() {
+  for (const [keys, act] of [[SKIP_KEYS, () => reader.skip()], [BACK_KEYS, () => reader.back()]]) {       // these keys are hers only while she reads
+    if (reader && reader.active) { if (!globalShortcut.isRegistered(keys)) globalShortcut.register(keys, act); } else globalShortcut.unregister(keys);
+  }
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+
+function editMyWords() {
+  const file = voice.paths.myWords;
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '# How she should say your words: one per line, "word = how it sounds" in plain words.\n# Save the file and she uses it from her next sentence.\n# Example:\n# Siobhan = shiv awn\n');
+  }
+  execFile('open', ['-t', file], () => {});
+}
+
+ipcMain.on('voice-started', (e, epoch, n) => { if (reader && win && !win.isDestroyed() && e.sender === win.webContents) reader.started(epoch, n); });
+ipcMain.on('voice-idle', (e) => { if (duck && win && !win.isDestroyed() && e.sender === win.webContents) duck.quiet(); });
+ipcMain.on('voice-idle', (e) => { if (reader && win && !win.isDestroyed() && e.sender === win.webContents) reader.finished(); });
+
 // ---------------------------------------------------------------- music by asking
 async function playerCommand(act) {
+  if (duck && (act === 'volup' || act === 'voldown') && duck.nudge(act === 'volup' ? 15 : -15)) { sayLocal(act === 'volup' ? 'Louder!' : 'Quieter.', 'happy'); return; }
   if (!spotify || !spotify.isConnected()) { sayLocal('Connect Spotify in my menu first, then I can do that.', 'shy'); return; }
   let r;
   try {
@@ -507,6 +680,9 @@ async function playerCommand(act) {
 function doAction(reply, asked) {
   const a = reply.action;
   if (a.act === 'body') { moveBody(a); deliver(reply); resumeAfter(canSpeak()); return; }
+  if (a.act === 'read') { startReading(); return; }
+  if (a.act === 'look' && /\b(?:picture|photo|image|pic|diagram|chart|poster|meme)s?\b/i.test(asked)) { startPicture({ what: true }); return; }
+  if (a.act === 'look' && /\b(?:read|reading|reed|aloud|out loud|listen|hear)\b/i.test(asked)) { startReading(); return; }       // reading never goes through a picture
   if (a.act === 'look') { endConvo(); startLook(a.mode, asked); return; }    // the preview needs your click
   if (a.act === 'playlist') playlistCommand(a.name);
   else playerCommand(a.act);
@@ -680,6 +856,7 @@ async function toggleListen() {
     const ok = await systemPreferences.askForMediaAccess('microphone');
     if (!ok) { voice.send('voice-problem', 'nomic'); return; }
   }
+  if (reader) reader.pause();                   // talking to her while she reads: she waits and keeps your place
   startConvo();
 }
 
@@ -690,8 +867,13 @@ const CONVO_MAX_MS = 10 * 60000;
 const GOODBYE = /^\W*(?:ok(?:ay)?\W+)?(?:good\s?bye|bye(?:\W+bye)?|bye\W+orca|stop listening|that'?s all|that is all|end (?:the )?conversation|(?:talk|see) (?:to )?(?:you|ya) later)(?:\W+orca)?\W*$/i;
 let convo = null;            // { until, quiet, waiting, timer } while a conversation is on
 
-function startConvo() {
+function newConvo() {
+  if (duck) duck.hold('talk');
+  if (convo) clearTimeout(convo.timer);
   convo = { until: Date.now() + CONVO_MAX_MS, quiet: 0, waiting: false, timer: null };
+}
+function startConvo() {
+  newConvo();
   if (canSpeak()) voice.ensureTts();            // load her voice while you talk, not after
   voice.startListening();
   if (rebuildTrayMenu) rebuildTrayMenu();
@@ -701,6 +883,7 @@ function endConvo(goodbye) {
   if (!convo) return;
   clearTimeout(convo.timer);
   convo = null;
+  if (duck) duck.release('talk');
   voice.stopListening();
   if (goodbye) sayLocal(goodbye, 'happy');
   if (rebuildTrayMenu) rebuildTrayMenu();
@@ -711,12 +894,16 @@ function resumeAfter(spoken) {
   if (!convo) return;
   clearTimeout(convo.timer);
   convo.waiting = spoken;
-  convo.timer = setTimeout(resumeListening, spoken ? 25000 : 3000);
+  convo.timer = setTimeout(resumeListening, spoken ? 60000 : 3000);       // normally the end of her voice comes first (voice-idle)
 }
 
 function resumeListening() {
   if (!convo || voice.listening) return;
-  if (Date.now() > convo.until) { endConvo('We have talked a long while. Press my keys to chat again.'); return; }
+  if (convo.once && !offered && reader.state !== 'asking') {           // answered: she waits for her name again
+    if (cutOff && reader.state === 'paused') { cutOff = false; offered = true; sayLocal('Shall I carry on reading?', 'curious'); } else endConvo();
+    return;
+  }
+  if (Date.now() > convo.until) { endConvo('We have talked a long while. Say my name to chat again.'); return; }
   convo.waiting = false;
   voice.startListening();
 }
@@ -728,6 +915,73 @@ ipcMain.on('voice-idle', (e) => {
   convo.timer = setTimeout(resumeListening, 450);          // a breath, so the end of her voice is not picked up
 });
 
+// ---- "Orca"
+// Say her name to talk to her or to interrupt her; nothing else you say counts. The microphone stays open for that and a small model on this Mac listens for her name;
+// nothing is saved or sent. Hidden, or with the Mac locked, she does not listen.
+let locked = false;
+let caught = null;           // { kind, sure, reading } while she listens because you interrupted or called her
+let offered = false;         // she asked whether to carry on reading
+let cutOff = false;          // you called her in the middle of reading
+let busyAt = 0;              // when you last interrupted her
+let herVoiceUntil = 0, thinking = 0, replyText = '', replyEpoch = 0, turn = 0;
+async function chooseWake(on) {
+  if (on && isMac && !(await systemPreferences.askForMediaAccess('microphone'))) { voice.send('voice-problem', 'nomic'); on = false; }
+  wakeOn = on;
+  saveSettings();
+  refreshEar();
+  if (on) sayLocal('Okay! Say my name, Orca, and I will listen.', 'happy');
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+const herTurn = () => (!!reader && (reader.state === 'reading' || reader.state === 'finding')) || Date.now() < herVoiceUntil || thinking > 0;
+// the words she is saying about now, so her own voice coming back is not taken for yours
+function sayingNow() {
+  if (reader && reader.state === 'reading') return reader.lines.slice(Math.max(0, reader.at - 2), reader.at + 4).map((l) => l.text).join(' ');
+  return replyText;
+}
+function refreshEar() {
+  if (!voice) return;
+  const may = !hidden && !locked && (!isMac || systemPreferences.getMediaAccessStatus('microphone') === 'granted');
+  const turn = herTurn();
+  if (may && (wakeOn || (bargeOn && (turn || convo)))) voice.openEar({ name: true, busy: turn, any: bargeOn && (turn || !!convo), saying: turn ? sayingNow() : '', music: !!duck && duck.was !== null });
+  else voice.closeEar();
+}
+// you spoke while she was talking, or you called her: quiet at once, and she takes in your whole sentence
+function caughtYou(m) {
+  if (hidden) return;
+  if (herTurn()) busyAt = Date.now();
+  caught = { kind: m.kind, sure: m.sure, text: m.text, saying: m.saying, reading: !!reader && reader.state === 'reading' };
+  if (caught.reading) reader.pause();
+  cutOff = caught.reading || cutOff;
+  turn++;                                                    // an answer she was still thinking about is dropped
+  const keep = convo;
+  newConvo();
+  if (keep) { convo.until = keep.until; convo.once = keep.once; } else convo.once = true;       // one request each time you call her
+  if (canSpeak()) voice.ensureTts();
+  voice.startListening(m.samples);
+}
+// what she heard after that. Returns the words to act on, or null when there is nothing more to do here.
+function afterCaught(text) {
+  const c = caught; caught = null;
+  if (!c) return text;
+  const named = called(text, { busy: !!c.saying, saying: c.saying });
+  if (named === null && c.saying) text = yoursOnly(text, c.saying) || yoursOnly(c.text, c.saying);        // one short word can drown in hers: then what the first model heard
+  if (named !== null) { if (/\p{L}{2,}/u.test(named)) return named; voice.startListening(); return null; }       // only her name: she waits for the rest
+  if (c.kind === 'name' && !c.sure) { carryOn(c); return null; }       // the better model did not hear her name
+  if (c.kind === 'name') {                                   // her name was clear at first; was anything said after it?
+    const more = called(c.text) || (text.split(/\s+/).length > 4 ? text : '');
+    // her name came out wrong the second time ("Poker, can you read this"): take the sentence from where the request begins
+    const from = more ? text.toLowerCase().indexOf(more.split(/[\s,.!?]/)[0].toLowerCase()) : -1;
+    if (more) return from >= 0 ? text.slice(from) : more;
+    voice.startListening(); return null;
+  }
+  if (nod(text) && !offered) { carryOn(c); return null; }       // "mm-hm", "wow": you are only listening
+  return text;
+}
+function carryOn(c) {
+  log('ear: not for her');
+  if (c.reading && reader.state === 'paused') { endConvo(); reader.resume(); } else endConvo();
+}
+
 const canSpeak = () => voiceOn && !!voice && voice.status().speak;
 
 ipcMain.on('voice-audio', (e, samples) => {
@@ -738,7 +992,7 @@ function installVoiceHelp() {
   dialog.showMessageBox({
     type: 'info', title: 'Install her voice',
     message: 'Her voice is not installed yet.',
-    detail: 'It is about 140 MB (speaking, listening, and knowing when you stop talking), downloaded from the official ' +
+    detail: 'It is about 970 MB (speaking, listening, and knowing when you stop talking), downloaded from the official ' +
             'k2-fsa/sherpa-onnx releases and checked against fixed checksums. In Terminal, in the pet\'s folder, run:\n\n' +
             '    npm run voice:install\n\nIt shows you the files and asks first. Then restart the pet.'
   });
@@ -801,9 +1055,24 @@ app.whenReady().then(() => {
 
   chat = new OrcaChat(dataDir(), log);
   memory = new Memory(dataDir(), log);
-  chat.notes = () => memory.prompt();
-  voice = new Voice(path.join(dataDir(), 'voice'), log, (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); });
+  const READ_NOTE = 'If they want words that are on their screen or in a picture read to them, in any wording, answer only: [happy] Okay! [do: read]';
+  chat.notes = () => [READ_NOTE, memory.prompt()].filter(Boolean).join('\n');
+  voice = new Voice(path.join(dataDir(), 'voice'), log, (channel, payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+    if (channel === 'voice-chunk') { herVoiceUntil = Math.max(herVoiceUntil, Date.now()) + payload.samples.length / payload.rate * 1000 + 300; if (payload.text) replyText = (payload.n === undefined && payload.epoch === replyEpoch ? replyText + ' ' : '') + payload.text; replyEpoch = payload.epoch; refreshEar(); }
+    if (channel === 'voice-stop') herVoiceUntil = 0;
+    if (duck && channel === 'voice-chunk') duck.speaking(payload.samples.length / payload.rate);
+    if (duck && channel === 'voice-stop') duck.quiet();
+    if (duck && channel === 'voice-listening') { if (payload) duck.hold('you'); else duck.release('you'); }
+  });
   voice.onHeard = (text) => {
+    text = afterCaught(text);
+    if (text === null) return;
+    if (offered) {                                           // "shall I carry on reading?"
+      offered = false;
+      if (reader.state === 'paused' && /^\W*(?:yes|yeah|yep|sure|ok(?:ay)?|please|go (?:on|ahead)|carry on|continue|keep going)\b/i.test(text)) { endConvo(); reader.resume(); return; }
+      if (/^\W*(?:no|nope|not now|later)\b/i.test(text)) { endConvo('Okay. I keep your place.'); return; }
+    }
     chatSay('voice-heard', { text });
     if (convo && GOODBYE.test(text.trim())) { endConvo('Okay, bye for now!'); return; }
     if (convo) { convo.quiet = 0; clearTimeout(convo.timer); }
@@ -811,9 +1080,39 @@ app.whenReady().then(() => {
   };
   voice.onSilent = () => {                                   // nothing said: try once more, then stop
     if (!convo) { voice.send('voice-problem', 'nospeech'); return; }
+    const c = caught; caught = null;
+    if (c) {
+      const more = c.kind === 'name' && called(c.text, { busy: !!c.saying, saying: c.saying });
+      if (more) { voice.onHeard(more); return; }              // "Orca, stop": so short that only the first model caught it
+      const t = yoursOnly(c.text, c.saying);
+      if (t && control(t)) { voice.onHeard(t); return; }     // "stop": so short that only the first model caught it
+      if (c.kind === 'name' && c.sure) { voice.startListening(); return; }
+      carryOn(c); return;                                    // a cough or a door, not words
+    }
+    if (reader.state === 'paused' && convo.quiet < 1 && !offered) { convo.quiet = 0; offered = true; sayLocal('Shall I carry on reading?', 'curious'); return; }
+    if (reader.state === 'paused') { offered = false; endConvo(); return; }        // no answer: she stays quiet and keeps your place
+    if (reader.state === 'asking' && convo.quiet >= 1) { endConvo(ASK_LATER); return; }
+    if (convo.once) { endConvo(); return; }                 // you called her and said nothing more
     if (++convo.quiet >= 2) endConvo('I will be here if you want to talk.');
     else convo.timer = setTimeout(resumeListening, 300);
   };
+  voice.setStyle(voiceStyle);
+  reader = new Reader(voice, new Helper(log), {
+    targets: () => appWindows(process.pid),
+    show: showFile,
+    changed: readingChanged, log,
+    ended: () => sayLocal("That's the end.", 'happy'),
+    partEnded: () => sayLocal("That's the end of that part. Press Control, Option, R if you want the rest.", 'happy')
+  });
+  reader.follow = readFollow;
+  reader.askLong = askLong;
+  voice.onCaught = caughtYou;
+  voice.isCommand = (t) => { const w = called(t), x = w === null ? t : w; return GOODBYE.test(x.trim()) || hush(x) || (readCommand(x, reader.active) || { loose: true }).loose !== true || !!musicCommand(x); };
+  win.webContents.once('did-finish-load', refreshEar);
+  setInterval(refreshEar, 700);                              // whose turn it is changes in many places; this keeps the ear in step
+  powerMonitor.on('lock-screen', () => { locked = true; refreshEar(); });
+  powerMonitor.on('unlock-screen', () => { locked = false; refreshEar(); });
+  if (!globalShortcut.register(READ_KEYS, readKey)) log('read shortcut is taken by another app');
   if (!globalShortcut.register(VOICE_KEYS, toggleListen)) log('listen shortcut is taken by another app');
   if (!globalShortcut.register(LOOK_KEYS, () => startLook('window'))) log('look shortcut is taken by another app');
   // the microphone may be used by the pet's own window and by nothing else
@@ -826,6 +1125,11 @@ app.whenReady().then(() => {
     if (win && !win.isDestroyed()) win.webContents.send('spotify-update', data);
   };
   spotify.startPolling();
+  if (isMac) {
+    duck = new Duck(path.join(dataDir(), 'duck.json'), log, { get: async () => (spotify.isConnected() ? spotify.volumeNow() : null), set: (v) => spotify.setVolume(v) });
+    duck.on = duckOn;
+    duck.recover();
+  }
 
   // Tray icon so the pet can always be quit or paused, even while click-through is on.
   // macOS "template" icons are recoloured by the system, so they show on light and dark bars
@@ -836,69 +1140,79 @@ app.whenReady().then(() => {
     log('menu bar icon created');
     buildTrayMenu();
     function buildTrayMenu() {
-      trayMenu = Menu.buildFromTemplate([
-      {
-        label: 'Actions',
-        submenu: ACTION_MENU.map(([group, items]) => ({
-          label: group,
-          submenu: items.map(([id, label]) => ({ label, click: () => sendAction(id) }))
-        }))
-      },
-      {
-        label: 'Skin',
-        submenu: SKIN_MENU.map(([id, label]) => ({
-          label, type: 'radio', checked: id === skin, click: () => chooseSkin(id)
-        }))
-      },
-      {
-        label: 'Hide orca (focus mode)',
-        type: 'checkbox',
-        accelerator: HIDE_KEYS,
-        checked: hidden,
-        click: (item) => setHidden(item.checked)
-      },
-      {
-        label: focusEnds ? `Focus timer (ends ${new Date(focusEnds).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : 'Focus timer',
-        submenu: [
-          ...[15, 25, 50].map((m) => ({ label: `Start ${m} minutes`, click: () => startFocus(m) })),
-          { type: 'separator' },
-          { label: 'Stop', enabled: !!focusEnds, click: () => stopFocus(false) }
-        ]
-      },
-      {
-        label: 'Reminders (water, posture, break)',
-        submenu: [
-          ...NUDGE_CHOICES.map(([m, label]) => ({ label, type: 'radio', checked: m === nudgeMinutes, click: () => chooseNudge(m) })),
-          { type: 'separator' },
-          { label: 'Remind me now', click: nudgeNow }
-        ]
-      },
-      { label: 'Moods', type: 'checkbox', checked: moods, click: (item) => chooseMoods(item.checked) },
-      // only the packaged app can be started by macOS or Windows at login
-      ...(app.isPackaged ? [{
-        label: 'Open at login',
-        type: 'checkbox',
-        checked: app.getLoginItemSettings().openAtLogin,
-        click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked })
-      }] : []),
-      {
-        label: 'Performance',
-        submenu: PERF_MENU.map(([id, label]) => ({
-          label, type: 'radio', checked: id === perf, click: () => choosePerf(id)
-        }))
-      },
-      { label: 'Talk to her…', accelerator: CHAT_KEYS, click: showChat },
-      voice && voice.status().listen
-        ? { label: convo ? 'End our conversation' : 'Talk with me (hands-free)', accelerator: VOICE_KEYS, click: toggleListen }
-        : { label: 'Install her voice…', click: installVoiceHelp },
-      { label: 'Her memories…', click: showMemories },
-      { label: 'Look at this window…', accelerator: LOOK_KEYS, click: () => startLook('window') },
-      { label: 'Look at my whole screen…', click: () => startLook('screen') },
-      { label: 'Speak her replies', type: 'checkbox', checked: voiceOn && !!voice && voice.status().speak, enabled: !!voice && voice.status().speak,
-        click: (item) => { voiceOn = item.checked; if (!voiceOn && voice) voice.stopSpeaking(); saveSettings(); } },
-      { label: chat && chat.hasKey() ? 'Reconnect her mind…' : 'Connect her mind…', click: () => connectMind(false) },
-      { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
-      { type: 'separator' },
+      // The menu holds only what you need from day to day; everything else is one step away, under Settings.
+      const speaks = !!voice && voice.status().speak, hears = !!voice && voice.status().listen;
+      const reading = !!reader && reader.active;
+      const settings = [
+        {
+          label: 'Voice',
+          enabled: speaks,
+          submenu: [
+            { label: 'Speak her replies', type: 'checkbox', checked: voiceOn && speaks, click: (item) => { voiceOn = item.checked; if (!voiceOn && voice) voice.stopSpeaking(); saveSettings(); } },
+            { type: 'separator' },
+            ...VOICES.map(([id, label]) => ({ label, type: 'radio', enabled: speaks && voice.status().clear, checked: speaks && voice.engine() === 'kokoro' && voiceStyle.voice === id, click: () => chooseStyle({ engine: 'kokoro', voice: id }) })),
+            { label: 'Her first voice (small)', type: 'radio', enabled: speaks && voice.status().small, checked: speaks && voice.engine() === 'kitten', click: () => chooseStyle({ engine: 'kitten' }) },
+            { type: 'separator' },
+            ...SPEEDS.map((x) => ({ label: x === 1 ? 'Normal speed' : `${x}× speed`, type: 'radio', checked: x === voiceStyle.speed, click: () => chooseStyle({ speed: x }) })),
+            { type: 'separator' },
+            { label: 'Teach her a word…', click: editMyWords }
+          ]
+        },
+        {
+          label: 'Reading',
+          enabled: speaks,
+          submenu: [
+            { label: 'Read only the main points', click: () => startReading({ gist: true }) },
+            { label: 'Start at', enabled: readingParts().length > 0, submenu: readingParts().map((p) => ({ label: p.title.slice(0, 60), click: () => { endConvo(); if (reader.state === 'asking' || reader.active) { voice.stopSpeaking(); reader.choose(p, false); } } })) },
+            { label: 'Next paragraph', accelerator: SKIP_KEYS, registerAccelerator: false, enabled: reading, click: () => reader.skip() },
+            { label: 'Back a paragraph', accelerator: BACK_KEYS, registerAccelerator: false, enabled: reading, click: () => reader.back() },
+            { type: 'separator' },
+            { label: 'Scroll the page along', type: 'checkbox', checked: readFollow, click: (item) => chooseFollow(item.checked) },
+            { label: 'Ask me where to start on long pages', type: 'checkbox', checked: askLong, click: (item) => { askLong = reader.askLong = item.checked; saveSettings(); } }
+          ]
+        },
+        {
+          label: 'Listening',
+          enabled: hears,
+          submenu: [
+            { label: convo && !convo.once ? 'End our conversation' : 'Talk without saying her name', accelerator: VOICE_KEYS, click: toggleListen },
+            { label: 'Stop for anything I say, not only her name', type: 'checkbox', checked: bargeOn, click: (item) => { bargeOn = item.checked; saveSettings(); refreshEar(); } },
+            { label: 'Turn Spotify down while we talk', type: 'checkbox', checked: duckOn, visible: isMac, click: (item) => { duckOn = item.checked; if (duck) duck.setOn(duckOn); saveSettings(); } }
+          ]
+        },
+        {
+          label: 'Looks and tricks',
+          submenu: [
+            { label: 'Skin', submenu: SKIN_MENU.map(([id, label]) => ({ label, type: 'radio', checked: id === skin, click: () => chooseSkin(id) })) },
+            ...ACTION_MENU.map(([group, items]) => ({ label: group, submenu: items.map(([id, label]) => ({ label, click: () => sendAction(id) })) })),
+            { type: 'separator' },
+            { label: 'Moods', type: 'checkbox', checked: moods, click: (item) => chooseMoods(item.checked) },
+            { label: 'Performance', submenu: PERF_MENU.map(([id, label]) => ({ label, type: 'radio', checked: id === perf, click: () => choosePerf(id) })) }
+          ]
+        },
+        {
+          label: focusEnds ? `Timer and reminders (ends ${new Date(focusEnds).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : 'Timer and reminders',
+          submenu: [
+            ...[15, 25, 50].map((m) => ({ label: `Focus for ${m} minutes`, click: () => startFocus(m) })),
+            { label: 'Stop the timer', enabled: !!focusEnds, click: () => stopFocus(false) },
+            { type: 'separator' },
+            { label: 'Remind me of water, posture and breaks', enabled: false },
+            ...NUDGE_CHOICES.map(([m, label]) => ({ label, type: 'radio', checked: m === nudgeMinutes, click: () => chooseNudge(m) })),
+            { label: 'Remind me now', click: nudgeNow }
+          ]
+        },
+        {
+          label: 'Mind and memory',
+          submenu: [
+            { label: 'Her memories…', click: showMemories },
+            { label: 'Ask about this window…', accelerator: LOOK_KEYS, click: () => startLook('window') },
+            { label: 'Ask about my whole screen…', click: () => startLook('screen') },
+            { label: chat && chat.hasKey() ? 'Reconnect her mind…' : 'Connect her mind…', click: () => connectMind(false) }
+          ]
+        },
+        {
+          label: 'Spotify',
+          submenu: [
       {
         label: spotify && spotify.isConnected() ? 'Reconnect Spotify…' : 'Connect Spotify…',
         click: async () => {
@@ -931,14 +1245,32 @@ app.whenReady().then(() => {
           }
         }
       },
-      { label: 'Disconnect Spotify', click: () => { if (spotify) spotify.disconnect(); if (rebuildTrayMenu) rebuildTrayMenu(); } },
-      { type: 'separator' },
-      {
-        label: 'Orca Desktop Pet by Rachel (unihemisphericorca)',
-        enabled: false
-      },
-      { type: 'separator' },
-      { label: 'Quit Orca', click: () => app.quit() }
+            { label: 'Disconnect Spotify', enabled: !!spotify && spotify.isConnected(), click: () => { if (spotify) spotify.disconnect(); if (rebuildTrayMenu) rebuildTrayMenu(); } }
+          ]
+        },
+        { type: 'separator' },
+        // only the packaged app can be started by macOS or Windows at login
+        ...(app.isPackaged ? [{
+          label: 'Open at login',
+          type: 'checkbox',
+          checked: app.getLoginItemSettings().openAtLogin,
+          click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked })
+        }] : []),
+        { label: 'Open settings folder', click: () => shell.openPath(dataDir()) },
+        { label: 'Orca Desktop Pet by Rachel (unihemisphericorca)', enabled: false }
+      ];
+      trayMenu = Menu.buildFromTemplate([
+        { label: 'Stop talking', click: hushNow },             // always first, always usable
+        { type: 'separator' },
+        { label: !reading ? 'Read my screen' : reader.state === 'paused' ? 'Continue reading' : 'Pause reading', accelerator: READ_KEYS, enabled: speaks, click: readKey },
+        { label: 'Type to her…', accelerator: CHAT_KEYS, click: showChat },
+        hears
+          ? { label: 'Listen for "Orca"', type: 'checkbox', checked: wakeOn, click: (item) => chooseWake(item.checked) }
+          : { label: 'Install her voice…', click: installVoiceHelp },
+        { label: 'Hide Orca', type: 'checkbox', accelerator: HIDE_KEYS, checked: hidden, click: (item) => setHidden(item.checked) },
+        { type: 'separator' },
+        { label: 'Settings', submenu: settings },
+        { label: 'Quit Orca', click: () => app.quit() }
       ]);
       tray.setContextMenu(trayMenu);
     }
@@ -960,4 +1292,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { globalShortcut.unregisterAll(); if (voice) voice.shutdown(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); if (reader) reader.helper.stop(); if (voice) voice.shutdown(); if (duck) duck.quit(); });

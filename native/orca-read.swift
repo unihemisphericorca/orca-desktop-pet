@@ -1,0 +1,411 @@
+// Reads the text of one window through macOS Accessibility, the way VoiceOver does. Only words that are inside a picture
+// need a look at the picture itself: that one piece of the window, read on this Mac, kept in memory and never saved.
+// Talks JSON lines on stdin/stdout with src/main/read/helper.js and exits when that pipe closes.
+//
+// What it can do, on purpose, is very little:
+//   window   title, address, whether the page has a password field
+//   blocks   the headings and paragraphs of that window, with where they sit (menu, sidebar, article...)
+//   pdf      the lines of a PDF file, with their place and type size
+//   show     scroll one block it already reported into view
+//   sheet    the pages of a PDF that is open in Preview: where they sit in the window now
+//   turn     scroll that PDF to a place on a page
+//   picture  the words in one picture it reported, in a picture file, or in the visible part of the window
+//   scan     the words on scanned pages of a PDF
+// It never clicks, types, presses keys or reads what is inside password or other input fields.
+import AppKit
+import ApplicationServices
+import PDFKit
+import ScreenCaptureKit
+import Vision
+
+struct Block {
+  var kind: String, level: Int, text: String, links: Int, zones: [String], path: [Int], names: String
+  var el: AXUIElement, range: CFRange?
+}
+var kept: [(el: AXUIElement, range: CFRange?)] = []
+var pics: [AXUIElement] = []           // pictures seen so far; a number stays with its picture until 'rest'
+var view = CGRect.zero                 // the part of the window where the text shows, without the toolbars
+var wakened: [pid_t] = []
+
+func attr(_ e: AXUIElement, _ n: String) -> AnyObject? {
+  var v: AnyObject?
+  return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil
+}
+func str(_ e: AXUIElement, _ n: String) -> String { (attr(e, n) as? String) ?? "" }
+func kids(_ e: AXUIElement) -> [AXUIElement] { (attr(e, "AXChildren") as? [AXUIElement]) ?? [] }
+func frame(_ e: AXUIElement) -> CGRect? {
+  guard let p = attr(e, "AXPosition"), let s = attr(e, "AXSize"), CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+  var at = CGPoint.zero, size = CGSize.zero
+  AXValueGetValue(p as! AXValue, .cgPoint, &at); AXValueGetValue(s as! AXValue, .cgSize, &size)
+  return CGRect(origin: at, size: size)
+}
+
+let WANT = ["AXRole", "AXSubrole", "AXChildren", "AXValue", "AXDOMClassList", "AXDOMIdentifier", "AXTitle", "AXRoleDescription"] as CFArray
+struct Info { var role = "", sub = "", kids: [AXUIElement] = [], value: AnyObject?, names = "", title = "", desc = "" }
+func info(_ e: AXUIElement) -> Info {
+  var out: CFArray?
+  var i = Info()
+  guard AXUIElementCopyMultipleAttributeValues(e, WANT, AXCopyMultipleAttributeOptions(), &out) == .success, let a = out as? [AnyObject], a.count == 8 else { return i }
+  i.role = a[0] as? String ?? ""; i.sub = a[1] as? String ?? ""; i.kids = a[2] as? [AXUIElement] ?? []
+  i.value = a[3]; i.names = ((a[4] as? [String]) ?? []).joined(separator: " ") + " " + (a[5] as? String ?? "")
+  i.title = a[6] as? String ?? ""; i.desc = a[7] as? String ?? ""
+  return i
+}
+
+// ---- places and scrolling
+func place(_ i: Int, _ at: Double) -> CGRect? {        // where a block is; at: how far into it, 0 to 1
+  let k = kept[i]
+  guard var g = k.range else { return frame(k.el) }
+  g.location += Int(Double(g.length) * min(max(at, 0), 0.999)); g.length = 1
+  guard let v = AXValueCreate(.cfRange, &g) else { return nil }
+  var out: AnyObject?, f = CGRect.zero
+  guard AXUIElementCopyParameterizedAttributeValue(k.el, "AXBoundsForRange" as CFString, v, &out) == .success, let o = out, CFGetTypeID(o) == AXValueGetTypeID(), AXValueGetValue(o as! AXValue, .cgRect, &f) else { return nil }
+  return f
+}
+func scroller(_ e: AXUIElement) -> AXUIElement? {      // the scrolling box around it, for Mac apps (Preview, TextEdit, Notes...)
+  var at: AXUIElement? = e
+  for _ in 0..<30 { guard let x = at else { return nil }; if str(x, "AXRole") == "AXScrollArea" && attr(x, "AXVerticalScrollBar") != nil { return x }; at = attr(x, "AXParent").map { $0 as! AXUIElement } }
+  return nil
+}
+func move(_ area: AXUIElement, _ dy: CGFloat) -> Bool {       // slide it by so many points, over a quarter of a second
+  guard let b = attr(area, "AXVerticalScrollBar"), let box = frame(area) else { return false }
+  let bar = b as! AXUIElement
+  let tall = kids(area).filter { str($0, "AXRole") != "AXScrollBar" }.compactMap { frame($0)?.height }.max() ?? 0
+  guard tall > box.height + 1, let was = (attr(bar, "AXValue") as? NSNumber)?.doubleValue else { return false }
+  let to = min(1, max(0, was + Double(dy / (tall - box.height))))
+  for n in 1...10 { let t = Double(n) / 10, e = t * t * (3 - 2 * t); if AXUIElementSetAttributeValue(bar, "AXValue" as CFString, NSNumber(value: was + (to - was) * e)) != .success { return false }; usleep(25_000) }
+  return true
+}
+func pdfPages(_ w: AXUIElement) -> (area: AXUIElement, pages: [AXUIElement])? {
+  var queue = [w], n = 0
+  while !queue.isEmpty && n < 400 {
+    let e = queue.removeFirst(); n += 1
+    let role = str(e, "AXRole")
+    if role == "AXPage" || role == "AXList" || role == "AXToolbar" { continue }
+    let c = kids(e), p = c.filter { str($0, "AXRole") == "AXPage" }
+    if !p.isEmpty, let area = scroller(e) { return (area, p) }
+    queue.append(contentsOf: c)
+  }
+  return nil
+}
+// a PDF inside a browser sits in a page inside the page
+func browserPdf(_ page: AXUIElement) -> AXUIElement? {
+  var queue = [page], n = 0, inner = false
+  while !queue.isEmpty && n < (inner ? 700 : 40) {
+    let e = queue.removeFirst(); n += 1
+    let role = str(e, "AXRole")
+    if role == "AXWebArea" && n > 1 { inner = true }
+    if role == "AXGroup" && str(e, "AXDescription").hasPrefix("PDF document containing") { return e }
+    if role == "AXTabGroup" || role == "AXButton" { continue }
+    queue.append(contentsOf: kids(e))
+  }
+  return nil
+}
+
+// ---- words in pictures
+func words(_ image: CGImage, _ describe: Bool = false) -> (lines: [[String: Any]], looks: [String]) {
+  let req = VNRecognizeTextRequest()
+  req.recognitionLevel = .accurate; req.usesLanguageCorrection = true
+  if #available(macOS 13.0, *) { req.automaticallyDetectsLanguage = true }
+  let kind = VNClassifyImageRequest()
+  try? VNImageRequestHandler(cgImage: image, options: [:]).perform(describe ? [req, kind] : [req])
+  let lines = (req.results ?? []).compactMap { o -> [String: Any]? in
+    guard let c = o.topCandidates(1).first, c.confidence >= 0.4 else { return nil }
+    let b = o.boundingBox
+    return ["t": c.string, "x": Double(b.minX), "y": Double(1 - b.maxY), "w": Double(b.width), "h": Double(b.height), "c": Double(c.confidence)]
+  }
+  let looks = describe ? (kind.results ?? []).filter { $0.hasMinimumPrecision(0.8, forRecall: 0.3) && $0.confidence > 0.35 }.prefix(6).map { $0.identifier } : []
+  return (lines, Array(looks))
+}
+// what the window shows inside this box (screen points), even when another window covers it
+func shot(_ pid: pid_t, _ window: CGRect, _ box: CGRect) -> CGImage? {
+  guard #available(macOS 14.0, *) else { return nil }
+  _ = CGMainDisplayID()                          // connects this small program to the screen; without it the next call stops it
+  let done = DispatchSemaphore(value: 0)
+  var out: CGImage?
+  Task.detached {
+    defer { done.signal() }
+    guard let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else { return }
+    let mine = all.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
+    func off(_ w: SCWindow) -> CGFloat { abs(w.frame.minX - window.minX) + abs(w.frame.minY - window.minY) + abs(w.frame.width - window.width) + abs(w.frame.height - window.height) }
+    guard let w = mine.min(by: { off($0) < off($1) }), off(w) < 40 else { return }
+    let filter = SCContentFilter(desktopIndependentWindow: w), c = SCStreamConfiguration(), k = CGFloat(filter.pointPixelScale)
+    c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); c.showsCursor = false; c.ignoreShadowsSingleWindow = true
+    guard let all = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: c) else { return }
+    out = all.cropping(to: CGRect(x: (box.minX - w.frame.minX) * k, y: (box.minY - w.frame.minY) * k, width: box.width * k, height: box.height * k))
+  }
+  return done.wait(timeout: .now() + 12) == .success ? out : nil
+}
+
+func mainWindow(_ pid: pid_t) -> AXUIElement? {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 3)
+  for n in ["AXFocusedWindow", "AXMainWindow"] { if let w = attr(app, n), ["AXWindow", "AXSheet"].contains(str(w as! AXUIElement, "AXRole")) { return (w as! AXUIElement) } }
+  return (attr(app, "AXWindows") as? [AXUIElement])?.first
+}
+
+// the page inside a browser window: the biggest web area, without going into the page itself
+func webArea(_ root: AXUIElement) -> AXUIElement? {
+  var queue = [root], best: AXUIElement?, size: CGFloat = 0, n = 0
+  while !queue.isEmpty && n < 3000 {
+    let e = queue.removeFirst(); n += 1
+    if str(e, "AXRole") == "AXWebArea" {
+      let f = frame(e) ?? .zero
+      if best == nil || f.width * f.height > size { best = e; size = f.width * f.height }
+      continue
+    }
+    queue.append(contentsOf: kids(e))
+  }
+  return best
+}
+
+// Chromium browsers (Brave, Chrome) only describe their pages once something asks for it.
+func wake(_ pid: pid_t, _ window: AXUIElement) -> AXUIElement? {
+  let app = AXUIElementCreateApplication(pid)
+  func ready() -> AXUIElement? {
+    guard let w = webArea(window) else { return nil }
+    var queue = [w], n = 0
+    while !queue.isEmpty && n < 400 { let e = queue.removeFirst(); n += 1; if str(e, "AXRole") == "AXStaticText" { return w }; queue.append(contentsOf: kids(e)) }
+    return nil
+  }
+  if let w = ready() { return w }
+  if let b = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, b.hasPrefix("com.apple."), b != "com.apple.Safari" { return webArea(window) }      // Apple's own apps need no waking
+  for name in ["AXManualAccessibility", "AXEnhancedUserInterface"] {
+    if AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanTrue) == .success && name == "AXEnhancedUserInterface" && !wakened.contains(pid) { wakened.append(pid) }
+    for _ in 0..<(name == "AXManualAccessibility" ? 5 : 20) { usleep(200_000); if let w = ready() { return w } }
+  }
+  return webArea(window)
+}
+func rest() {                       // leave the browser as it was
+  for pid in wakened { AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
+  wakened = []
+}
+
+let SKIP: Set<String> = ["AXButton", "AXMenuButton", "AXMenu", "AXMenuBar", "AXMenuItem", "AXToolbar", "AXTextField", "AXComboBox", "AXPopUpButton", "AXCheckBox",
+  "AXRadioButton", "AXRadioGroup", "AXSlider", "AXIncrementor", "AXTabGroup", "AXScrollBar", "AXProgressIndicator", "AXVideo", "AXAudio", "AXTable", "AXImage", "AXSplitter", "AXWindow", "AXSheet"]
+let ZONE = ["AXLandmarkMain": "main", "AXLandmarkNavigation": "nav", "AXLandmarkComplementary": "aside", "AXLandmarkContentInfo": "footer", "AXLandmarkBanner": "header",
+  "AXLandmarkSearch": "nav", "AXDocumentArticle": "article", "AXApplicationDialog": "dialog", "AXApplicationAlertDialog": "dialog", "AXApplicationAlert": "dialog", "AXApplicationStatus": "dialog", "AXUserInterfaceTooltip": "dialog"]
+let INLINE: Set<String> = ["AXStrongStyleGroup", "AXEmphasisStyleGroup", "AXCodeStyleGroup", "AXSubscriptStyleGroup", "AXInsertStyleGroup", "AXDeleteStyleGroup", "AXKeyboardInputStyleGroup", "AXVariableStyleGroup", "AXSampleStyleGroup", "AXCiteStyleGroup", "AXTimeGroup", "AXDefinition"]
+
+final class Walk {
+  var blocks: [Block] = [], nodes = 0, nextId = 0
+  var images: [[String: Any]] = []
+  var password = false
+  var pdf = false
+  var editor = false                 // Obsidian: the lines of the note on screen, to know where to scroll
+  let until = Date().addingTimeInterval(15)
+  var text = "", links = 0, first: AXUIElement?, range: CFRange?
+
+  func flush(_ kind: String, _ level: Int, _ zones: [String], _ path: [Int], _ names: String) {
+    let t = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    if !t.isEmpty, let f = first { blocks.append(Block(kind: kind, level: level, text: t, links: links, zones: zones, path: path, names: names, el: f, range: range)) }
+    text = ""; links = 0; first = nil; range = nil
+  }
+
+  func go(_ e: AXUIElement, _ kind: String, _ level: Int, _ zones: [String], _ path: [Int], _ names: String, _ inLink: Bool) {
+    nodes += 1
+    if nodes > 25000 || blocks.count > 4000 || Date() > until { return }
+    let i = info(e)
+    if i.sub == "AXSecureTextField" { password = true; return }
+    if i.role == "AXStaticText" {
+      let v = (i.value as? String) ?? i.title
+      if v.isEmpty { return }
+      if first == nil { first = e }
+      text += v; if inLink { links += v.count }
+      return
+    }
+    if i.role == "AXImage" {
+      if images.count < 200, let f = frame(e), f.width >= 100, f.height >= 50 || f.minY >= view.maxY - 60 || f.maxY <= view.minY + 60 {       // out of view only a strip is reported: its size is checked when she gets there
+        let n = pics.firstIndex { CFEqual($0, e) } ?? { pics.append(e); return pics.count - 1 }()
+        let alt = [str(e, "AXDescription"), i.title].first { !$0.isEmpty && !$0.contains("context menu") } ?? ""          // Chromium's own hint is not a description
+        images.append(["pic": n, "after": blocks.count + (text.isEmpty ? 0 : 1), "alt": alt, "z": zones, "n": names + " " + i.names, "y": f.minY - view.minY, "x": f.minX, "w": f.width, "h": f.height])
+      }
+      return
+    }
+    if i.role == "AXListMarker" || i.sub == "AXSuperscriptStyleGroup" || SKIP.contains(i.role) { return }
+    if i.role == "AXWebArea" && nodes > 1 { return }                        // pages inside the page: ads, embeds, comments
+    if i.role == "AXTextArea" && editor {
+      for c in i.kids { go(c, "p", 0, zones, path + [-1], names, false); flush("p", 0, zones, path + [-1], names) }
+      return
+    }
+    if i.role == "AXTextArea" {                                              // what you typed is not an article; a document window is
+      if path.isEmpty || zones.contains("document"), let v = i.value as? String, v.count > 80 {
+        var at = 0
+        for p in v.components(separatedBy: CharacterSet.newlines) {
+          let n = (p as NSString).length
+          if n > 0 { first = e; text = p; range = CFRange(location: at, length: n); flush("p", 0, zones, path, names) }
+          at += n + 1
+        }
+      }
+      return
+    }
+    if i.role == "AXLink" || INLINE.contains(i.sub) {
+      for k in i.kids { go(k, kind, level, zones, path, names, inLink || i.role == "AXLink") }
+      return
+    }
+    // anything else starts its own block
+    flush(kind, level, zones, path, names)
+    var z = zones, k = kind, l = level
+    if let name = ZONE[i.sub] { z.append(name) }
+    if pdf && i.sub == "AXLandmarkBanner" { return }                          // the viewer's own notices
+    let d = i.desc.lowercased()
+    if d == "figure" || i.sub == "AXFigure" || d == "caption" || d == "figcaption" { z.append("figure") }
+    if d == "blockquote" { z.append("quote") }
+    if i.role == "AXHeading" { k = "h"; l = (i.value as? NSNumber)?.intValue ?? 2 }
+    else if i.role == "AXList" { z.append("list"); k = "li" }
+    else if k == "h" { k = "p"; l = 0 }
+    nextId += 1
+    let p = path + [nextId]
+    let nm = i.names.trimmingCharacters(in: .whitespaces)
+    let n = String((names + " " + nm).suffix(500))
+    for c in i.kids { go(c, k, l, z, p, n, inLink) }
+    flush(k, l, z, p, n)
+  }
+}
+
+func reply(_ o: [String: Any]) {
+  if let d = try? JSONSerialization.data(withJSONObject: o) { FileHandle.standardOutput.write(d + Data([10])) }
+}
+
+func handle(_ m: [String: Any]) {
+  let id = m["id"] ?? 0
+  let pid = pid_t((m["pid"] as? NSNumber)?.intValue ?? 0)
+  if !AXIsProcessTrusted() && !["pdf", "scan"].contains(m["do"] as? String ?? "") && m["file"] == nil { reply(["id": id, "error": "notrust"]); return }
+  switch m["do"] as? String {
+  case "window":
+    guard let w = mainWindow(pid) else { reply(["id": id, "error": "nowindow"]); return }
+    let d = str(w, "AXDocument"), file = URL(string: d).map { $0.isFileURL ? $0.path : "" } ?? ""
+    if file.lowercased().hasSuffix(".pdf") && NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Preview" { reply(["id": id, "title": str(w, "AXTitle"), "page": "", "url": "", "web": false, "doc": file]); return }
+    let page = wake(pid, w)
+    reply(["id": id, "title": str(w, "AXTitle"), "page": page.map { str($0, "AXTitle") } ?? "", "url": page.flatMap { (attr($0, "AXURL") as? URL)?.absoluteString } ?? "", "web": page != nil,
+      "doc": file])
+  case "pdf":
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: m["file"] as? String ?? "")) else { reply(["id": id, "error": "nofile"]); return }
+    if doc.isLocked { reply(["id": id, "error": "locked"]); return }
+    var lines: [[String: Any]] = []
+    let until = Date().addingTimeInterval(40)
+    for n in 0..<min(doc.pageCount, 400) {
+      if Date() > until { break }
+      autoreleasepool {
+        guard let page = doc.page(at: n) else { return }
+        let box = page.bounds(for: .cropBox)
+        guard let all = page.selection(for: box), box.height > 0 else { return }
+        for s in all.selectionsByLine() {
+          guard let t = s.string, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+          let r = s.bounds(for: page)
+          var size = 0.0, bold = false
+          if let a = s.attributedString, a.length > 0, let f = a.attribute(.font, at: a.length / 2, effectiveRange: nil) as? NSFont { size = Double(f.pointSize); bold = f.fontDescriptor.symbolicTraits.contains(.bold) || f.fontName.lowercased().contains("bold") }
+          lines.append(["t": t, "p": n + 1, "y": Double((box.maxY - r.maxY) / box.height), "h": Double(r.height / box.height), "x": Double((r.minX - box.minX) / box.width), "w": Double(r.width / box.width), "s": (size * 2).rounded() / 2, "b": bold])
+        }
+      }
+    }
+    var marks: [[String: Any]] = []
+    func marked(_ o: PDFOutline, _ level: Int) {
+      for i in 0..<o.numberOfChildren { if let c = o.child(at: i), marks.count < 1000 { marks.append(["t": c.label ?? "", "l": level]); if level < 4 { marked(c, level + 1) } } }
+    }
+    if let top = doc.outlineRoot { marked(top, 1) }
+    reply(["id": id, "lines": lines, "pages": doc.pageCount, "marks": marks])
+  case "selected":                  // only the words you have selected, for windows whose text comes from the file
+    var t = ""
+    if let e = attr(AXUIElementCreateApplication(pid), "AXFocusedUIElement") { let el = e as! AXUIElement; if str(el, "AXSubrole") != "AXSecureTextField" { t = str(el, "AXSelectedText") } }
+    reply(["id": id, "selected": t])
+  case "blocks":
+    guard let w = mainWindow(pid) else { reply(["id": id, "error": "nowindow"]); return }
+    let page = wake(pid, w), paper = page.flatMap { browserPdf($0) }, root = paper ?? page ?? w
+    view = frame(w) ?? .zero
+    var up: AXUIElement? = root
+    for _ in 0..<8 { guard let x = up else { break }; if str(x, "AXRole") == "AXScrollArea" || (paper != nil && str(x, "AXRole") == "AXWebArea"), let a = frame(x) { view = view.intersection(a); break }; up = attr(x, "AXParent").map { $0 as! AXUIElement } }
+    var selected = page.map { str($0, "AXSelectedText") } ?? ""
+    if selected.isEmpty, let e = attr(AXUIElementCreateApplication(pid), "AXFocusedUIElement") {
+      let el = e as! AXUIElement
+      if str(el, "AXSubrole") != "AXSecureTextField" { selected = str(el, "AXSelectedText") }
+    }
+    let walk = Walk()
+    walk.pdf = paper != nil
+    walk.editor = (m["editor"] as? Bool) ?? false
+    if page == nil { for k in kids(w) { walk.go(k, "p", 0, ["document"], [], "", false); walk.flush("p", 0, ["document"], [], "") } }
+    else { walk.go(root, "p", 0, [], [], "", false) }
+    kept = walk.blocks.map { ($0.el, $0.range) }
+    if page == nil, let big = walk.blocks.max(by: { $0.text.count < $1.text.count }), let a = scroller(big.el).flatMap({ frame($0) }) { view = view.intersection(a) }
+    reply(["id": id, "selected": selected, "password": walk.password, "nodes": walk.nodes, "pdf": paper != nil, "height": view.height, "images": walk.images, "blocks": walk.blocks.enumerated().map { (i, b) -> [String: Any] in
+      let f = place(i, 0)
+      return ["k": b.kind, "l": b.level, "t": b.text, "links": b.links, "z": b.zones, "p": b.path, "n": b.names, "y": (f?.minY ?? -99999) - view.minY, "h": f?.height ?? 0]
+    }])
+  case "where":                     // where one block is in the visible part now, from its top edge
+    let i = (m["block"] as? NSNumber)?.intValue ?? -1
+    guard kept.indices.contains(i), let f = place(i, (m["at"] as? NSNumber)?.doubleValue ?? 0) else { reply(["id": id, "error": "gone"]); return }
+    reply(["id": id, "y": f.minY - view.minY, "h": f.height, "window": view.height])
+  case "show":
+    let i = (m["block"] as? NSNumber)?.intValue ?? -1
+    guard kept.indices.contains(i) else { reply(["id": id, "error": "gone"]); return }
+    let k = kept[i]
+    if k.range == nil && AXUIElementPerformAction(k.el, "AXScrollToVisible" as CFString) == .success { reply(["id": id, "ok": true]); return }
+    guard let f = place(i, (m["at"] as? NSNumber)?.doubleValue ?? 0), let area = scroller(k.el) else { reply(["id": id, "ok": false]); return }
+    reply(["id": id, "ok": move(area, f.minY - view.minY - view.height * 0.18)])
+  case "sheet", "turn":
+    guard let w = mainWindow(pid), let d = pdfPages(w), let box = frame(d.area) else { reply(["id": id, "error": "nosheet"]); return }
+    view = (frame(w) ?? box).intersection(box)
+    if m["do"] as? String == "turn" {
+      let want = (m["page"] as? NSNumber)?.intValue ?? 1, y = CGFloat((m["y"] as? NSNumber)?.doubleValue ?? 0)
+      guard let p = (d.pages.indices.contains(want - 1) ? d.pages[want - 1] : nil), let f = frame(p) else { reply(["id": id, "error": "gone"]); return }
+      let dy = f.minY + f.height * y - view.minY - view.height * 0.18
+      if !move(d.area, dy) { AXUIElementPerformAction(p, "AXScrollToVisible" as CFString) }
+    }
+    var out: [[String: Any]] = []
+    for (n, e) in d.pages.enumerated() { if let f = frame(e) { out.append(["p": n + 1, "y": f.minY - view.minY, "h": f.height]) } }
+    reply(["id": id, "pages": out, "window": view.height])
+  case "picture":
+    let describe = (m["describe"] as? Bool) ?? false
+    if let file = m["file"] as? String {
+      guard let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil), let im = CGImageSourceCreateImageAtIndex(s, 0, nil) else { reply(["id": id, "error": "nofile"]); return }
+      let w = words(im, describe); reply(["id": id, "lines": w.lines, "looks": w.looks, "high": im.height]); return
+    }
+    guard let win = mainWindow(pid), let whole = frame(win) else { reply(["id": id, "error": "nowindow"]); return }
+    if !CGPreflightScreenCaptureAccess() { if (m["ask"] as? Bool) ?? false { CGRequestScreenCaptureAccess() }; reply(["id": id, "error": "noshot"]); return }
+    var box = view.isEmpty ? whole : view.intersection(whole)
+    var im: CGImage?
+    if let n = (m["pic"] as? NSNumber)?.intValue {
+      guard pics.indices.contains(n), var f = frame(pics[n]) else { reply(["id": id, "error": "gone"]); return }
+      let open = box
+      // browsers report only the visible part of a picture, so one that touches the edge may go on beyond it
+      func seen() -> Bool { let a = f.intersection(open); return !a.isNull && f.height >= 6 && (a.height >= open.height * 0.9 || (f.maxY < open.maxY - 2 && f.minY > open.minY + 2)) }
+      for go in 0..<4 {                         // the page may be moving: the picture must be in the same place before and after the look
+        if go > 0 { usleep(400_000); f = frame(pics[n]) ?? f }
+        if !seen() {
+          if (m["scroll"] as? Bool) ?? false { if go == 0 { AXUIElementPerformAction(pics[n], "AXScrollToVisible" as CFString); usleep(900_000); f = frame(pics[n]) ?? f } }       // smooth scrolling, and pictures that load only when they come into view
+          else if !((m["part"] as? Bool) ?? false) { reply(["id": id, "error": "offscreen"]); return }
+        }
+        box = f.intersection(open)
+        if box.isNull || f.width < 100 || f.height < 50 { if go < 3 { continue }; reply(["id": id, "error": "small"]); return }
+        im = shot(pid, whole, box)
+        if im == nil { break }
+        if let now = frame(pics[n]), abs(now.minY - f.minY) < 2, abs(now.height - f.height) < 2 { break }
+      }
+    } else if box.width > 20, box.height > 15 { im = shot(pid, whole, box) }
+    guard let im = im else { reply(["id": id, "error": "noshot"]); return }
+    let w = words(im, describe)
+    reply(["id": id, "lines": w.lines, "looks": w.looks, "high": box.height])
+  case "scan":
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: m["file"] as? String ?? "")), !doc.isLocked else { reply(["id": id, "error": "nofile"]); return }
+    let from = max(1, (m["from"] as? NSNumber)?.intValue ?? 1), count = (m["count"] as? NSNumber)?.intValue ?? 2
+    var lines: [[String: Any]] = []
+    for n in from..<(from + count) where n <= doc.pageCount {
+      autoreleasepool {
+        guard let page = doc.page(at: n - 1) else { return }
+        let b = page.bounds(for: .cropBox), long = max(b.width, b.height), k = long > 0 ? min(4, 2400 / long) : 1
+        let im = page.thumbnail(of: CGSize(width: b.width * k, height: b.height * k), for: .cropBox)
+        guard let cg = im.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        for var l in words(cg).lines { l["p"] = n; lines.append(l) }
+      }
+    }
+    reply(["id": id, "lines": lines, "pages": doc.pageCount])
+  case "rest":
+    rest(); kept = []; pics = []; reply(["id": id, "ok": true])
+  default: reply(["id": id, "error": "unknown"])
+  }
+}
+
+while let line = readLine() {
+  if let d = line.data(using: .utf8), let m = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] { autoreleasepool { handle(m) } }
+}
+rest()

@@ -14,7 +14,7 @@ when you click her.
 
 ## Talking to her
 
-Press **Control + Option + T** (or the menu, **Talk to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
+Press **Control + Option + T** (or the menu, **Type to her**) and type. She answers through her echo field, with her mood. She talks to her own small Hermes running in Docker on your Mac, which can only chat: no files, no commands, no tools. The first time, use the menu, **Settings**, **Mind and memory**, **Connect her mind**, and pick the `.env.orca` file from your Hermes folder; macOS keeps the key encrypted. Nothing you say is saved by the pet.
 
 ## Music by asking
 
@@ -30,7 +30,7 @@ She remembers only what you approve. Say **"remember that my cat is called Miso"
 
 - Kept in one file on your Mac, in her own folder (`memory/memories.json`). Up to 40 short facts.
 - Passwords, keys and card numbers are refused.
-- Menu, **Her memories…**: read everything she knows, forget one, or forget everything.
+- Menu, **Settings**, **Mind and memory**, **Her memories…**: read everything she knows, forget one, or forget everything.
 - It is given to her as plain facts before each chat. It is never sent anywhere except her own local Hermes.
 
 ## Her voice
@@ -38,15 +38,15 @@ She remembers only what you approve. Say **"remember that my cat is called Miso"
 She can speak her replies and listen to you. Everything runs on your Mac; nothing you say leaves it except the words that go to her own Hermes (see above).
 
 1. In the pet's folder, run `npm run voice:install`. It lists the three files (about 140 MB: speaking, listening, and knowing when you stop talking), asks first, checks each against a fixed checksum, and installs them into the app's data folder. Restart the pet.
-2. Menu, **Speak her replies**, turns her voice on or off.
-3. Press **Control + Option + V** once to start a conversation, and just talk. She listens, answers aloud, then listens again. macOS asks once for microphone access. Her aura and waves show while she listens (macOS also shows its orange microphone dot); the microphone is closed while she speaks.
+2. Menu, **Settings**, **Voice**, **Speak her replies**, turns her voice on or off.
+3. Say **"Orca"** and what you want: "Orca, can you read this?", "Orca, stop". Every request starts with her name, also to interrupt her. Her microphone stays on for that, on this Mac only (menu, **Listen for "Orca"**, turns it off); nothing is saved. Or press **Control + Option + V** to talk without saying her name: she listens, answers aloud, then listens again. macOS asks once for microphone access. Her aura and waves show while she listens (macOS also shows its orange microphone dot).
 4. To end: press the keys again, say **"bye"** or **"stop listening"**, or stay quiet. She also stops after 10 minutes or if you hide her. To cut her off mid-sentence, press the keys.
 
 The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.
 
 ## Letting her look at your screen
 
-Only when you ask. Press **Control + Option + L** to show her the window you were just using, or use the menu (**Look at this window…** or **Look at my whole screen…**).
+Only when you ask. Press **Control + Option + L** to show her the window you were just using, or use the menu (**Settings**, **Mind and memory**).
 
 1. macOS asks once for Screen Recording. Allow it.
 2. A window shows the picture and the words she read. Anything that looks like a password, key or card number is replaced with `[hidden]`. Edit or delete anything, and change your question.
@@ -58,7 +58,7 @@ She refuses password managers, private windows, and sign-in or payment pages.
 
 ## Skins
 
-Right-click the orca (or use the menu bar icon) → **Skin**. Your choice is remembered.
+Right-click the orca (or use the menu bar icon) → **Settings** → **Looks and tricks** → **Skin**. Your choice is remembered.
 
 | Skin | Look |
 | --- | --- |
@@ -98,7 +98,7 @@ The actions are silent.
 
 ## Moods
 
-On by default (menu → **Moods**).
+On by default (menu → Settings → Looks and tricks → **Moods**).
 
 | When | She |
 | --- | --- |
@@ -108,7 +108,7 @@ On by default (menu → **Moods**).
 
 ## Follow my pointer
 
-Menu → Actions → Swim → **Follow my pointer**. She reacts like a desktop pet:
+Menu → Settings → Looks and tricks → Swim → **Follow my pointer**. She reacts like a desktop pet:
 
 | You | She |
 |---|---|
@@ -124,12 +124,12 @@ She stays on the screen she is on.
 
 ## Focus timer
 
-Menu → **Focus timer** → 15, 25 or 50 minutes. She goes to a corner and naps, and the minutes left
+Menu → Settings → **Timer and reminders** → 15, 25 or 50 minutes. She goes to a corner and naps, and the minutes left
 show beside her menu bar icon. When time is up she celebrates, then reminds you to take a break.
 
 ## Reminders
 
-Every 45 minutes (change or turn off under menu → **Reminders**) she stops, looks at you, slowly
+Every 45 minutes (change or turn off under menu → Settings → **Timer and reminders**) she stops, looks at you, slowly
 tilts her head and thinks about water, posture and a break. **Click her** and she swims on.
 No reminders during a focus session, and being away for 5 minutes restarts the countdown.
 
@@ -143,10 +143,10 @@ Press **Control + Option + O** to hide or show her, before a meeting or screen s
 | --- | --- |
 | Click | She faces you, opens her mouth and tilts her head; the music card appears if a song is playing |
 | Click again | She swims off |
-| Right click | Menu: actions, skin, performance, hide, quit |
+| Right click | Menu: stop talking, read, type, listen, hide, settings, quit |
 | Double click | Barrel roll |
 | Click and drag | Move her; she rests where you drop her for a while |
-| Menu bar / tray icon | Choose a skin, hide (focus mode), settings folder, Spotify, quit |
+| Menu bar / tray icon | The same menu |
 
 ## Make a normal Mac app
 
@@ -156,7 +156,7 @@ In the project folder (after `npm install`):
 npm run app:mac
 ```
 
-Drag `dist/mac/Orca Pet.app` into Applications and open it. In her menu, tick **Open at login** if you
+Drag `dist/mac/Orca Pet.app` into Applications and open it. In her menu, under Settings, tick **Open at login** if you
 want her to start with your Mac. The app is not signed, so it is for your own computer. It keeps its
 own settings: use **Open settings folder** to find where `spotify.json` goes. Build again after updating.
 The first build may download a small icon tool from electron-builder.
@@ -253,7 +253,7 @@ app — anyone can unzip an `.exe`, so shipping a secret in it would leak it.
 
 Create a file named **`spotify.json`**. On Windows put it in the **same folder as
 `OrcaPet.exe`**; for the built Mac app put it in `~/Library/Application Support/Orca Pet/`
-(menu bar → **Open settings folder**); from source put it in the project folder (the one with `package.json`):
+(menu bar → Settings → **Open settings folder**); from source put it in the project folder (the one with `package.json`):
 
 ```json
 {

@@ -1,19 +1,20 @@
 {
   "name": "orca-desktop-pet",
-  "version": "1.22.0",
+  "version": "1.27.0",
   "description": "A little glass orca that swims across your desktop.",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "bundle": "esbuild src/renderer/app.js --bundle --format=iife --minify --outfile=src/renderer/bundle.js",
     "dist:win": "npm run verify && electron-builder --win portable",
-    "dist:mac": "npm run verify && electron-builder --mac",
-    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/look-preload.js && node --check src/main/memory.js && node --check src/main/music-words.js && node --check src/main/memory-preload.js && node --check src/main/screen/look.js && node --check src/main/voice/voice.js && node --check src/main/voice/speakable.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
+    "dist:mac": "npm run reader && npm run verify && electron-builder --mac",
+    "verify": "npm run bundle && node --check src/main/main.js && node --check src/main/preload.js && node --check src/main/spotify.js && node --check src/main/orca-chat.js && node --check src/main/look-preload.js && node --check src/main/duck.js && node --check src/main/memory.js && node --check src/main/music-words.js && node --check src/main/memory-preload.js && node --check src/main/screen/look.js && node --check src/main/voice/voice.js && node --check src/main/voice/speakable.js && node --check src/main/voice/pronounce.js && node --check src/main/read/reader.js && node --check src/main/read/pick.js && node --check src/main/read/words.js && node --check src/main/read/note.js && node --check src/main/read/where.js && node --check src/main/read/chat.js && node --check src/main/read/file.js && node --check src/main/read/picture.js && node --check src/main/voice/wake-worker.js && node --check src/main/voice/wake-words.js && node --check src/main/voice/turns.js && node --check src/main/voice/asr-worker.js && node --check src/main/read/helper.js && node -e \"const s=require('fs').statSync('src/renderer/bundle.js');if(s.size<400000)throw new Error('bundle suspiciously small: '+s.size);console.log('bundle ok',s.size)\"",
+    "reader": "swiftc -O -target x86_64-apple-macosx12.0 native/orca-read.swift -o native/orca-read",
     "voice:install": "node tools/install-voice.js",
     "engine": "node node_modules/electron/install.js",
     "prestart": "npm run engine && npm run bundle",
-    "app:mac": "npm run engine && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist -c.mac.identity=null",
-    "app:mac:signed": "npm run engine && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist"
+    "app:mac": "npm run engine && npm run reader && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist -c.mac.identity=null",
+    "app:mac:signed": "npm run engine && npm run reader && npm run verify && electron-builder --mac --dir -c.electronDist=node_modules/electron/dist"
   },
   "author": "Rachel (https://github.com/unihemisphericorca)",
   "license": "SEE LICENSE IN LICENSE",
@@ -64,10 +65,20 @@
       "icon": "assets/icon-mac.png",
       "entitlements": "tools/entitlements.mac.plist",
       "entitlementsInherit": "tools/entitlements.mac.plist",
+      "extraResources": [
+        {
+          "from": "native/orca-read",
+          "to": "orca-read"
+        }
+      ],
       "extendInfo": {
         "LSUIElement": true,
-        "NSScreenCaptureUsageDescription": "Orca looks at one window or your screen only when you ask her to. The picture is read on your Mac, then deleted.",
-        "NSMicrophoneUsageDescription": "Orca listens only while you ask her to, so you can talk to her. The sound is never saved."
+        "NSScreenCaptureUsageDescription": "Orca looks at a picture on your screen to read the words in it aloud, or at a window when you ask her to. It is read on your Mac and never kept.",
+        "NSDocumentsFolderUsageDescription": "Orca opens the note or document you ask her to read aloud. She never changes it.",
+        "NSDownloadsFolderUsageDescription": "Orca opens the document you ask her to read aloud. She never changes it.",
+        "NSDesktopFolderUsageDescription": "Orca opens the document you ask her to read aloud. She never changes it.",
+        "NSAppleEventsUsageDescription": "Orca turns Spotify down while you or she are talking, then back up.",
+        "NSMicrophoneUsageDescription": "Orca listens when you ask her to, and listens for her name, Orca. The sound is never saved."
       }
     },
     "portable": {
