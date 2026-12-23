@@ -11,7 +11,8 @@
     background: transparent; overflow: hidden;
     font-family: "Segoe UI", -apple-system, system-ui, sans-serif;
   }
-  #stage { position: relative; width: 100vw; height: 100vh; }
+  #stage { position: relative; width: 100vw; height: 100vh; transition: opacity .5s ease; }
+  #stage.tucked { opacity: 0; }
 
   /* soft contact shadow under her: she floats above the desktop instead of being pasted on */
   #shadow {

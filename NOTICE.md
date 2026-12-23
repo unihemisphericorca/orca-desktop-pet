@@ -11,7 +11,7 @@ Using the project or its idea? Please credit:
 
 | What | Used for |
 | --- | --- |
-| [Hi3D](https://www.hi3d.ai) | Reference images and both 3D models (realistic orca and skeleton) |
+| [Hi3D](https://www.hi3d.ai) | Reference images and both 3D models (realistic orca and skeleton). Created with Hitem3D |
 | Nano-Banana image models (Google), through Hi3D | Concept and reference views |
 | [Claude](https://claude.com) by Anthropic | Coding help, model shrinking tool, shaders and documentation |
 | [Three.js](https://threejs.org) (MIT) | 3D rendering |
@@ -25,6 +25,7 @@ Using the project or its idea? Please credit:
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 model (Apache-2.0), packaged by k2-fsa | Her clearer speaking voice (downloaded, not shipped) |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC-BY-4.0), packaged by k2-fsa | More accurate listening (downloaded, not shipped) |
 | English word list from [Kokoro](https://github.com/hexgrad/kokoro) / misaki (Apache-2.0) | `assets/voice/lexicon-us-en.txt.gz`, how her voice pronounces words |
+| [Special Elite](https://fonts.google.com/specimen/Special+Elite) by Brian J. Bonislawsky, Astigmatic (Apache-2.0) | The typewriter lettering in her logbook |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research | The chat-only brain she talks through (separate, runs in Docker on your Mac) |
 | [Spotify Web API](https://developer.spotify.com) | Optional music card (not endorsed by Spotify) |
 

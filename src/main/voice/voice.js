@@ -7,7 +7,7 @@ const fs = require('fs');
 const { paths, status, SMALL, VOICES } = require('./files');
 const { speakable } = require('./speakable');
 const { unfinished } = require('./turns');
-const { called } = require('./wake-words');
+const { called, nearly } = require('./wake-words');
 
 const KEEP = 5 * 16000;               // seconds of sound kept while the ear is open
 const LISTEN_PATIENCE_MS = 12000;     // gives up if you say nothing
@@ -110,7 +110,7 @@ class Voice {
     return true;
   }
 
-  stopSpeaking() { this.speechEpoch++; this.send('voice-stop', true); }
+  stopSpeaking() { this.speechEpoch++; this.send('voice-stop', true); if (this.lowTimer) { clearTimeout(this.lowTimer); this.lowTimer = null; this.send('voice-lower', false); } }
 
   // ---- listening
   ensureAsr() {
@@ -121,6 +121,11 @@ class Voice {
       if (!this.listening) return;
       if (m.type === 'speech') { this.heardAny = true; return; }
       if (m.type === 'partial') { if (this.isCommand && !unfinished(m.text) && this.isCommand(m.text)) this.asr.postMessage({ type: 'enough' }); return; }
+      if (m.type === 'nothing' && this.patience) {              // your call itself could not be made out: the command may still come
+        this.heardAny = false;
+        this.timers.push(setTimeout(() => { if (this.listening && !this.heardAny) { this.stopListening(); this.silent(); } }, this.patience));
+        return;
+      }
       if (m.type === 'nothing') { if (this.caughtYou) { this.stopListening(); this.silent(); } return; }       // it was only a noise
       if (m.type !== 'text' || !this.listening) return;
       this.stopListening();
@@ -132,23 +137,25 @@ class Voice {
   }
 
   // before: what you had already said when she noticed you
-  startListening(before = null) {
+  // patience: how long she waits for your next words, when she may have been called by name
+  startListening(before = null, patience = 0) {
     if (this.listening) return;
     if (!this.status().listen) { this.send('voice-problem', 'notinstalled'); return; }
     this.stopSpeaking();                                      // talking over her stops her
     this.listening = true;
     if (this.wake) this.wake.postMessage({ type: 'clear' });
     const w = this.ensureAsr();
-    this.caughtYou = !!before;
-    w.postMessage({ type: 'start', before }, before ? [before.buffer] : []);
+    this.caughtYou = !!before; this.patience = patience;
+    w.postMessage({ type: 'start', before, patience }, before ? [before.buffer] : []);
     this.send('voice-listening', true);
     this.heardAny = false;
     this.timers.push(setTimeout(() => { if (this.listening) { this.asr && this.asr.postMessage({ type: 'finish' }); } }, LISTEN_MAX_MS));
-    this.timers.push(setTimeout(() => { if (this.listening && !this.heardAny) { this.stopListening(); this.silent(); } }, before ? 4000 : LISTEN_PATIENCE_MS));
+    this.timers.push(setTimeout(() => { if (this.listening && !this.heardAny) { this.stopListening(); this.silent(); } }, patience || (before ? 4000 : LISTEN_PATIENCE_MS)));
   }
 
   // audio from the pet's microphone: Float32Array, 16 kHz, mono
   audio(samples) {
+    this.lastAudio = Date.now();
     if (!this.listening && this.waking && this.wake) {
       this.kept.push(samples); this.sent += samples.length;      // the last seconds, in memory only
       while (this.kept.length > 1 && this.kept.reduce((n, c) => n + c.length, 0) > KEEP) this.kept.shift();
@@ -174,19 +181,28 @@ class Voice {
   openEar(mode) {
     if (!this.status().listen) return;
     if (!this.wake) {
-      const w = this.wake = this.worker('wake-worker.js', { small: this.status().smallEar });
-      w.on('message', (m) => { if (m.type === 'maybe') this.askAgain(m); else if (m.type === 'caught' && this.waking && !this.listening && this.onCaught) this.onCaught({ ...m, samples: this.since(m.from) }); });
+      const w = this.wake = this.worker('wake-worker.js', { small: this.status().smallEar, mine: this.mySound() });
+      w.on('message', (m) => { if (m.type === 'lower') this.lower(); else if (m.type === 'taught') this.taught(m); else if (m.type === 'maybe') this.askAgain(m); else if (m.type === 'caught' && this.waking && !this.listening && this.onCaught) { this.lowGap = this.noLow = 0; this.onCaught({ ...m, samples: this.since(m.from) }); } });
       this.kept = []; this.sent = 0;
       w.on('exit', () => { if (this.wake === w) { this.wake = null; this.closeEar(); } });
     }
     if (!this.asr) this.ensureAsr();                          // loaded once, so your first words are not kept waiting
     if (this.maybe && Date.now() - this.maybe.at > 15000) this.maybe = null;
     this.wake.postMessage({ type: 'mode', mode });
-    if (!this.waking) { this.waking = true; this.wake.postMessage({ type: 'clear' }); this.send('voice-wake', true); }
+    if (!this.waking) { this.waking = true; this.openedAt = Date.now(); this.wake.postMessage({ type: 'clear' }); this.send('voice-wake', true); }
+  }
+  // how you say her name: a table of numbers about the sound of that one word, on this Mac only (name-sound.js)
+  get soundFile() { return path.join(path.dirname(this.dir), 'name-sound.json'); }
+  mySound() { try { const m = JSON.parse(fs.readFileSync(this.soundFile, 'utf8')); return m && m.known && m.known.length ? m : null; } catch (_) { return null; } }
+  teach(on) { if (this.wake) this.wake.postMessage({ type: 'teach', on }); }
+  taught(m) {
+    if (m.mine) { try { fs.writeFileSync(this.soundFile, JSON.stringify(m.mine), { mode: 0o600 }); } catch (e) { this.log('voice: name not kept', e.code || 'failed'); } }
+    if (this.onTaught) this.onTaught(m.n, m.n === 5 && !!m.mine);
   }
   // the small model thinks it may have heard her name: the better one decides
   askAgain(m) {
-    if (this.listening || !this.waking || this.maybe) return;
+    if (this.listening || !this.waking) return;
+    if (this.maybe) { this.after = m; return; }              // one at a time: the newest waits its turn
     this.maybe = { ...m, id: ++this.nextId, at: Date.now() };
     this.ensureAsr().postMessage({ type: 'check', id: this.maybe.id, samples: m.samples });
   }
@@ -194,8 +210,12 @@ class Voice {
     const m = this.maybe;
     if (!m || m.id !== r.id) return;
     this.maybe = null;
-    if (this.listening || !this.waking || called(r.text, m.how) === null) return;
-    if (this.onCaught) this.onCaught({ kind: 'name', sure: true, text: r.text, saying: m.saying, samples: this.since(m.from) });
+    const next = this.after; this.after = null;
+    if (this.listening || !this.waking) return;
+    const yes = called(r.text, m.how) !== null, close = !yes && m.how.busy && m.samples.length < 2 * 16000 ? nearly(r.text, m.saying) : null;
+    if (!yes && !close) { if (m.how.busy) this.log('ear: checked, not her name'); if (next) this.askAgain(next); return; }       // never what was said
+    this.lowGap = this.noLow = 0;
+    if (this.onCaught) this.onCaught({ kind: 'name', sure: yes || close.sure, text: yes ? r.text : close.text, saying: m.saying, samples: this.since(m.from) });
   }
   // everything heard from that sample until now
   since(from) {
@@ -210,6 +230,18 @@ class Voice {
     const first = loud.findIndex((x) => x >= Math.max(...loud) * 0.15);
     return yours.slice(Math.max(0, (first - 4) * F));
   }
+  // you may be starting to speak over her: quieter for a moment, so the microphone hears you and not her
+  // Only a little, only for a moment, and when it was not you (her own sound from the speakers), ever less often.
+  lower() {
+    const now = Date.now();
+    if (now < (this.noLow || 0)) return;
+    this.lowGap = Math.min(60000, (this.lowGap || 2500) * 2); this.noLow = now + this.lowGap;
+    this.send('voice-lower', true);
+    clearTimeout(this.lowTimer);
+    this.lowTimer = setTimeout(() => this.send('voice-lower', false), 1200);
+  }
+  // the ear is open, but no sound has come from the microphone for a while (not even silence)
+  get deaf() { return this.waking && Date.now() - Math.max(this.lastAudio || 0, this.openedAt || 0) > 10000; }
   closeEar() { if (this.waking) { this.waking = false; this.send('voice-wake', false); } }
 
   shutdown() {

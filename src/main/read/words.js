@@ -1,6 +1,7 @@
 // Understands any way of asking her to read, and what you may say while she reads. Loose on purpose: speech is heard imperfectly.
 // Saying what to read is never needed: without it she reads what is on the screen in front of you.
 const { wanted } = require('./where');
+const { placeOf, songsCommand } = require('./screen');
 const clean = (t) => String(t).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\b(?:hey|okay|ok|please|orca|orka|hawker|hawka|oh|ah|hi|um+|uh+|so|now|just|can you|could you|will you|would you|for me|thanks|thank you)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
 const THING = '(?:articles?|page|pages|story|post|blog|news|paper|screen|document|chapter|book|website|text|paragraph|this|that|it|selection|tab|notes?|obsidian)';
@@ -14,6 +15,8 @@ function sourceOf(text) {
   if (/\b(?:obsidian|my notes?|the notes?)\b/.test(t)) return { app: /^Obsidian$/i, must: true };
   if (/\b(?:pdfs?|p d f|preview)\b/.test(t)) return { app: /^(?:Preview|Skim|Adobe Acrobat.*|Acrobat.*|PDF Expert)$/i, title: /\.pdf\b/i };
   if (/\bword (?:document|doc|file)\b|\bmicrosoft word\b/.test(t)) return { app: /^Microsoft Word$/i, must: true };
+  const place = placeOf(text);                               // songs, calendar, emails...: the window that shows those
+  if (place) return place;
   if (/\b(?:brave|browser|safari|chrome|website|web ?page|web ?site)\b/.test(t)) return { app: /^(?:Brave|Google Chrome|Safari|Firefox|Arc|DuckDuckGo)/i };
   return null;
 }
@@ -45,6 +48,8 @@ function anyAsk(text) {
 function readCommand(text, active) {
   const t = clean(text);
   if (!t) return null;
+  const songs = songsCommand(text);
+  if (songs) return songs;
   const src = sourceOf(text);
   let want = wanted(text);
   if (want && want.without !== undefined && /^(?:this|that|it|me|anything|now|yet)?$/.test(want.without)) return null;       // "don't read this"
