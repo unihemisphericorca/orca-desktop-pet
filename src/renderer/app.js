@@ -105,6 +105,34 @@ function spring(cur, target, dt, rate) {
   return cur + (target - cur) * (1 - Math.exp(-rate * dt));
 }
 
+// The same, but with momentum: it gathers speed and slows down again, and never starts or stops at once.
+// `key` keeps its place and speed. Higher `rate` is quicker.
+const moving = {};
+let momentum = true;          // test hook: off shows how she moved before
+function flow(key, target, dt, rate) {
+  const m = moving[key] || (moving[key] = { x: target, v: 0 });
+  if (!momentum) { m.x = target; m.v = 0; return target; }
+  const x = m.x - target, j = m.v + rate * x, e = Math.exp(-rate * dt);
+  m.x = target + (x + j * dt) * e;
+  m.v = (m.v - rate * j * dt) * e;
+  return m.x;
+}
+
+// Where she is drawn: her worked-out place plus what is left of her momentum. When an action stops, turns or bounces
+// her in an instant, the old speed carries on and dies away, so her path has no corners. Swimming steadily adds nothing.
+const drift = { x: 0, y: 0, vx: 0, vy: 0, px: null, py: 0, pvx: 0, pvy: 0 };
+function carry(dt, held) {
+  const d = drift, first = d.px === null, vx = first ? 0 : (pose.x - d.px) / dt, vy = first ? 0 : (pose.y - d.py) / dt;
+  const jumped = first || Math.hypot(vx - d.pvx, vy - d.pvy) > 1500;       // put somewhere else, not swimming there
+  if (jumped || held || !momentum) { d.x = d.y = d.vx = d.vy = 0; }
+  else {
+    d.vx += d.pvx - vx; d.vy += d.pvy - vy;
+    const w = 5.5, e = Math.exp(-w * dt);
+    for (const [p, v] of [['x', 'vx'], ['y', 'vy']]) { const j = d[v] + w * d[p]; d[p] = (d[p] + j * dt) * e; d[v] = (d[v] - w * j * dt) * e; }
+  }
+  d.px = pose.x; d.py = pose.y; d.pvx = jumped ? 0 : vx; d.pvy = jumped ? 0 : vy;
+}
+
 // heading: 0 = travelling right, π/2 = down, π = left. Speed is always forward.
 const pose = {
   x: W * 0.72, y: H * 0.66,
@@ -445,6 +473,8 @@ function followPointer(dt) {
 }
 
 function pickTrick() {
+  // once in a long while, something legendary: about one trick in thirty, never at night
+  if (mood() !== 'sleepy' && Math.random() < 1 / 30) { const rare = Object.keys(ACTIONS).filter((n) => ACTIONS[n].legend); perform(rare[Math.floor(Math.random() * rare.length)]); return; }
   const list = { calm: OWN_ACTIONS, sleepy: NIGHT_ACTIONS, playful: MUSIC_ACTIONS }[mood()];
   perform(list[Math.floor(Math.random() * list.length)]);
 }
@@ -465,7 +495,10 @@ const orcaView = {
     pivot.localToWorld(v).project(camera);
     return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
   },
-  steer: (dt, x, y, speedScale, turnScale) => steer(dt, x, y, speedScale, turnScale)
+  steer: (dt, x, y, speedScale, turnScale) => steer(dt, x, y, speedScale, turnScale),
+  pointer: () => pointer,
+  follow: (on) => { pointer = null; if (window.pet) window.pet.follow(on); },
+  met: (what) => { if (window.pet && window.pet.met) window.pet.met(what); }
 };
 
 // sample lines for judging the echo field's look (menu: Expressions > Echo message)
@@ -507,11 +540,11 @@ if (window.pet && window.pet.onChatThinking) {
 // ---------------------------------------------------------------- her voice
 // Speaking: her sentences arrive as audio and are played one after another; her mouth follows the sound.
 // Listening: the microphone is open only while the "listening" sign is showing, and the sound is never saved.
-let ac = null, analyser = null, playAt = 0, speakEpoch = 0, voiceJaw = 0, talking = false, lastSeen = false;
+let ac = null, analyser = null, loudness = null, playAt = 0, speakEpoch = 0, voiceJaw = 0, talking = false, lastSeen = false;
 const voiceSources = new Set();
 const analyserData = new Uint8Array(512);
 function voiceCtx() {
-  if (!ac) { ac = new AudioContext(); analyser = ac.createAnalyser(); analyser.fftSize = 512; analyser.connect(ac.destination); }
+  if (!ac) { ac = new AudioContext(); analyser = ac.createAnalyser(); analyser.fftSize = 512; loudness = ac.createGain(); analyser.connect(loudness); loudness.connect(ac.destination); }
   if (ac.state === 'suspended') ac.resume();
   return ac;
 }
@@ -615,6 +648,7 @@ const VOICE_PROBLEMS = {
   'read-noarticle': ["I can't find words to read here. Select the text and ask me again?", 'curious'],
   'read-nowords': ["I looked, but I can't find words in it.", 'curious'],
   'read-nofound': ["I can't find a file with that name. Open it and ask me again?", 'curious'],
+  'read-nosongs': ["I can't see your playlists. Bring Spotify onto your screen and ask me again?", 'curious'],
   'read-notopen': ["I can't see that one open. Open it and ask me again?", 'curious'],
   'read-scanned': ["I looked at that PDF's pages, but I can't make out any words.", 'shy'],
   'read-webpdf': ["This website won't give me the PDF. Download it, open it, and ask me again?", 'shy'],
@@ -626,6 +660,7 @@ const VOICE_PROBLEMS = {
 if (window.pet && window.pet.voice) {
   window.pet.voice.onChunk(playChunk);
   window.pet.voice.onStop(stopVoice);
+  window.pet.voice.onLower((on) => { if (loudness) loudness.gain.setTargetAtTime(on ? 0.45 : 1, ac.currentTime, on ? 0.02 : 0.2); });       // you may be speaking
   window.pet.voice.onListening((on) => {
     clearTimeout(micEndTimer);
     if (on) { attend(true); stopVoice(); startMic(); echo.hush(); echo.ambient(true, 'happy'); }        // just her aura and waves: she is listening
@@ -670,6 +705,37 @@ function perform(name) {
   def.begin(act, orcaView);
 }
 if (window.pet && window.pet.onAction) window.pet.onAction(perform);
+
+// ---------------------------------------------------------------- noticing things
+// Only when she has nothing better to do: never while you hold her, talk to her, focus, or have told her to sleep.
+const idleNow = () => !press && !held && !asleep && !focusing && !tucked && !talking && pivot && !frozen
+  && ([S.REST, S.SWIM, S.CIRCLE].includes(state.name) || (state.name === S.ACT && DOZY.some((n) => act.def === ACTIONS[n])));
+function react(name, more) {
+  if (!idleNow()) return false;
+  const home = state.home;                     // where you put her is still her place afterwards
+  enter(S.ACT);
+  act = { def: ACTIONS[name], dt: 0, home, ...more };
+  depthAim = clamp(pose.depth, 0.15, 0.6);
+  act.def.begin(act, orcaView);
+  return true;
+}
+function windowOpened(w) {
+  const from = { x: w.x + w.w / 2, y: w.y + w.h / 2 };
+  const dx = Math.max(w.x - pose.x, 0, pose.x - w.x - w.w), dy = Math.max(w.y - pose.y, 0, pose.y - w.y - w.h);
+  if (Math.hypot(dx, dy) > HALF_LEN + 40) { react('look', { from }); return; }
+  // away from its middle, to wherever leaves the most room
+  const mx = HALF_LEN + 10, my = HALF_HGT + 40;
+  const to = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: clamp(pose.x + Math.cos(i * Math.PI / 4) * 380, mx, W - mx), y: clamp(pose.y + Math.sin(i * Math.PI / 4) * 380, my, H - my) }))
+    .sort((a, b) => Math.hypot(b.x - from.x, b.y - from.y) - Math.hypot(a.x - from.x, a.y - from.y))[0];
+  if (react('startle', { from, to })) orcaView.met({ startled: true });
+}
+let tucked = false;            // an app fills the screen: she is not drawn, but she still hears and speaks
+if (window.pet && window.pet.onTuck) {
+  window.pet.onTuck((on) => { tucked = on; document.getElementById('stage').classList.toggle('tucked', on); });
+  window.pet.onWindow(windowOpened);
+  window.pet.onHunt(() => { if (react('hunt')) orcaView.met({ hunting: true }); });
+  window.pet.onVisit((kind) => { if (react({ herring: 'carousel', seal: 'sealhunt' }[kind] || 'visit', { kind })) orcaView.met({ came: kind }); });
+}
 
 function nearestCorner() {
   let best = CORNERS[0], bd = 1e9;
@@ -742,7 +808,7 @@ if (window.pet && window.pet.onScreens) {
 function goExplore() {
   state.home = null;
   // now and then she visits your other screen
-  if (sides.length && now() > nextCrossAt && Math.random() < 0.15) {
+  if (sides.length && !tucked && now() > nextCrossAt && Math.random() < 0.15) {
     goCross(sides[Math.floor(Math.random() * sides.length)]);
     return;
   }
@@ -798,8 +864,12 @@ function steer(dt, targetX, targetY, speedScale = 1, turnScale = 1) {
   const delta = wrapAngle(wanted - pose.heading);
 
   // rate-limited turn: she always arcs into a new direction instead of sliding
-  const maxTurn = TURN_RATE * turnScale * dt;
-  pose.heading = wrapAngle(pose.heading + clamp(delta, -maxTurn, maxTurn));
+  // and she leans into it: the turn itself builds up and eases off
+  const maxTurn = TURN_RATE * turnScale;
+  if (momentum) {
+    pose.turn = spring(pose.turn || 0, clamp(delta * 5, -maxTurn, maxTurn), dt, 5 + 2 * turnScale);
+    pose.heading = wrapAngle(pose.heading + pose.turn * dt);
+  } else pose.heading = wrapAngle(pose.heading + clamp(delta, -maxTurn * dt, maxTurn * dt));
 
   // slow down while turning hard, accelerate when aligned
   const alignment = Math.max(0.18, Math.cos(clamp(delta, -1.2, 1.2)));
@@ -955,11 +1025,12 @@ function updateState(dt) {
       if (act.flip !== undefined) state.flip = act.flip;
       pose.jaw = spring(pose.jaw, act.jaw || 0, dt, 8);
       if (act.done || state.t > act.def.dur) {
-        const quiet = act.def.rest;
-        state.spin = 0;
-        state.flip = 0;
+        const quiet = act.def.rest, home = act.home;
+        state.spin = wrapAngle(state.spin || 0);      // whatever is left of a roll eases out
+        state.flip = wrapAngle(state.flip || 0);
         if (after.length) playNext();
         else if (focusing || asleep) settleToSleep();
+        else if (home) { enter(S.REST); state.home = home; state.until = now() + 60; }
         else if (quiet) goRest(); else goExplore();
       }
       break;
@@ -1029,14 +1100,32 @@ if (window.pet && window.pet.onPerf) {
 
 const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
 const qTurn = new THREE.Quaternion();
+// her body turns with momentum too, whichever way round the pose is described: the shortest turn from how she lies now
+const qWant = new THREE.Quaternion(), qGap = new THREE.Quaternion(), turning = new THREE.Vector3(), gap = new THREE.Vector3();
+let laid = false;
+function turnBody(dt) {
+  if (!momentum || !laid) { root.quaternion.copy(qWant); turning.set(0, 0, 0); laid = true; return; }
+  qGap.copy(root.quaternion).multiply(qTurn.copy(qWant).invert());
+  if (qGap.w < 0) qGap.set(-qGap.x, -qGap.y, -qGap.z, -qGap.w);
+  const s = Math.hypot(qGap.x, qGap.y, qGap.z), k = s < 1e-6 ? 2 : 2 * Math.atan2(s, qGap.w) / s;
+  gap.set(qGap.x * k, qGap.y * k, qGap.z * k);                       // how far off, as one turn
+  const w = 12, e = Math.exp(-w * dt);
+  const jx = turning.x + w * gap.x, jy = turning.y + w * gap.y, jz = turning.z + w * gap.z;
+  turning.set((turning.x - w * jx * dt) * e, (turning.y - w * jy * dt) * e, (turning.z - w * jz * dt) * e);
+  gap.set((gap.x + jx * dt) * e, (gap.y + jy * dt) * e, (gap.z + jz * dt) * e);
+  const a = gap.length();
+  root.quaternion.copy(qWant);
+  if (a > 1e-6) root.quaternion.premultiply(qGap.setFromAxisAngle(gap.multiplyScalar(1 / a), a));
+}
 let paused = false;
+let tuckedAt = 0;             // when she was last in view
 if (window.pet && window.pet.onPaused) window.pet.onPaused((on) => { paused = on; });
 
 function frame() {
   const t = now();
   // fewer frames while resting, none while hidden: saves battery and fan
   const [active, resting] = FPS[perf];
-  const fps = state.name === S.REST ? resting : active;
+  const fps = tucked ? 12 : state.name === S.REST && turning.length() < 0.25 && Math.hypot(drift.vx, drift.vy) < 8 && pose.speed < 14 ? resting : active;      // still turning or gliding to a stop: every frame counts
   if (paused || t - last < 1 / fps - 0.004) {
     if (paused) last = t;
     requestAnimationFrame(frame);
@@ -1052,7 +1141,7 @@ function frame() {
 
   uniforms.uTime.value = t;
   // tail beat rate follows her speed: ~0.22 Hz resting, ~0.55 Hz cruising
-  const speedRatio = Math.min(1.5, pose.speed / CRUISE);
+  const speedRatio = flow('speed', Math.min(1.5, pose.speed / CRUISE), dt, 6);
   swimPhase += dt * (1.4 + 2.0 * speedRatio);
   // if something interrupted a roll, ease back upright
   if (state.spin && state.name !== S.ROLL && state.name !== S.FOLLOW && !(act && act.def.spins)) {
@@ -1062,12 +1151,12 @@ function frame() {
   // an action, or her reaction to your pointer, may pose the body
   const lead = act || (state.name === S.FOLLOW ? follow : null);
   // a real orca keeps much the same tail stroke at any cruising speed and beats faster instead
-  uniforms.uSwing.value = lead && lead.swing !== undefined ? Math.min(lead.swing * 0.75, 1.15)
-    : 0.4 + 0.5 * Math.min(1, speedRatio * 2.5) + 0.2 * speedRatio;
+  uniforms.uSwing.value = flow('swing', lead && lead.swing !== undefined ? Math.min(lead.swing * 0.75, 1.15)
+    : 0.4 + 0.5 * Math.min(1, speedRatio * 2.5) + 0.2 * speedRatio, dt, 7);
   const wave = lead && lead.swim !== undefined ? lead.swim : state.name === S.FACE ? 0.45 : state.name === S.NUDGE ? 0.35 : 1;
-  uniforms.uSwim.value = spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
-  uniforms.uTail.value = spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);
-  uniforms.uNod.value = spring(uniforms.uNod.value, (lead && lead.nod) || 0, dt, lead === act ? 8 : 4);
+  uniforms.uSwim.value = momentum ? flow('swim', wave, dt, act ? 7 : 3) : spring(uniforms.uSwim.value, wave, dt, act ? 6 : 1.6);
+  uniforms.uTail.value = momentum ? flow('tail', (act && act.tail) || 0, dt, 20) : spring(uniforms.uTail.value, (act && act.tail) || 0, dt, 14);
+  uniforms.uNod.value = momentum ? flow('nod', (lead && lead.nod) || 0, dt, lead === act ? 10 : 6) : spring(uniforms.uNod.value, (lead && lead.nod) || 0, dt, lead === act ? 8 : 4);
   // a somersault cut short finishes turning back upright
   if (state.flip && !(act && act.flip !== undefined)) {
     state.flip = Math.abs(wrapAngle(state.flip)) < 0.02 ? 0 : spring(wrapAngle(state.flip), 0, dt, 4);
@@ -1079,9 +1168,9 @@ function frame() {
   const sway = looking ? Math.sin(state.t * 1.5) : 0;
   // reminding you: the same head tilt, but slow
   const slow = state.name === S.NUDGE ? Math.sin(state.t * 0.8) * 0.5 : sway * 0.55;
-  uniforms.uArch.value = spring(uniforms.uArch.value, (lead && lead.arch) || 0, dt, 4);
-  uniforms.uTilt.value = spring(uniforms.uTilt.value, lead && lead.tilt !== undefined ? lead.tilt : slow, dt, act ? 10 : 5);
-  uniforms.uBend.value = pose.bend;
+  uniforms.uArch.value = momentum ? flow('arch', (lead && lead.arch) || 0, dt, 7) : spring(uniforms.uArch.value, (lead && lead.arch) || 0, dt, 4);
+  uniforms.uTilt.value = momentum ? flow('tilt', lead && lead.tilt !== undefined ? lead.tilt : slow, dt, act ? 10 : 7) : spring(uniforms.uTilt.value, lead && lead.tilt !== undefined ? lead.tilt : slow, dt, act ? 10 : 5);
+  uniforms.uBend.value = flow('bend', pose.bend, dt, 10);
 
   if (pivot) {
     // heading -> visual yaw: nose right at -π/2, nose left at +π/2, head-on at 0
@@ -1094,15 +1183,17 @@ function frame() {
     const dyaw = wrapAngle(targetYaw - pose.yaw);
     pose.yaw = wrapAngle(pose.yaw + dyaw * (1 - Math.exp(-yawRate * dt)));
     const yaw = pose.yaw;
-    placeAt(pose.x, pose.y, root.position);
+    carry(dt, state.name === S.DRAG);
+    placeAt(pose.x + drift.x, pose.y + drift.y, root.position);
     // nose up when climbing, down when diving; then yaw; then roll around her own length
     const climb = -Math.sin(pose.heading) * Math.min(1, pose.speed / CRUISE);
     const posed = act && act.pitch !== undefined;
     // while following, followPointer tips her itself, right round if need be
     if (state.name !== S.FOLLOW) pose.pitch = spring(pose.pitch, posed ? act.pitch : climb * 0.5, dt, posed ? 7 : 2);
-    root.quaternion.setFromAxisAngle(AXIS_Z, (pose.pitch + (state.flip || 0)) * Math.sin(yaw))
+    qWant.setFromAxisAngle(AXIS_Z, (pose.pitch + (state.flip || 0)) * Math.sin(yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Y, yaw))
       .multiply(qTurn.setFromAxisAngle(AXIS_Z, (state.spin || 0) - pose.roll * 0.5));
+    turnBody(dt);
     root.scale.setScalar(depthScale(pose.depth));
   }
 
@@ -1156,7 +1247,7 @@ function frame() {
     }
     window.__centreX = rx + rw / 2;
     window.__centreY = ry + rh / 2;
-    if (window.pet && window.pet.reportRect) window.pet.reportRect({ body, card });
+    if (window.pet && window.pet.reportRect) window.pet.reportRect(tucked ? { body: null, card: null } : { body, card });
 
     // contact shadow: an ellipse under the body, sized from what the camera sees
     const shadowEl = document.getElementById('shadow');
@@ -1171,8 +1262,11 @@ function frame() {
     }
   }
 
-  fx.update(dt, W, H);
-  renderer.render(scene, camera);
+  if (!tucked || t < tuckedAt + 0.7) {         // still fading, or in view
+    fx.update(dt, W, H);
+    renderer.render(scene, camera);
+  }
+  if (!tucked) tuckedAt = t;
   if (mirroring && pivot) sendMirror();
   requestAnimationFrame(frame);
 }
@@ -1241,6 +1335,7 @@ canvas.addEventListener('pointermove', (e) => {
       held = false;
       bubble.classList.remove('show');
       enter(S.DRAG);                 // cancel navigation immediately
+      orcaView.met({ lifted: true });
       pose.speed = 0;
     }
     if (press.moved) {
@@ -1453,6 +1548,9 @@ window.__orca = {
   setBackdrop: (on) => { scene.background = on ? new THREE.Color(0xcfdde6) : null; },
   setJaw: (v) => { pose.jaw = v; },
   freeze: (v) => { frozen = v; },
+  momentum: (v) => { momentum = v; },
+  actions: () => Object.keys(ACTIONS),
+  body: () => { proj.copy(root.position).project(camera); return { x: (proj.x + 1) * W / 2, y: (1 - proj.y) * H / 2, q: root.quaternion.toArray(), u: ['uTail', 'uNod', 'uTilt', 'uArch', 'uSwing', 'uSwim'].map((k) => uniforms[k].value) }; },
   hold, release, setSkin, perform, nudge,
   say: (text, mood) => echo.say(text, mood),
   playVoice: (c) => playChunk(c),

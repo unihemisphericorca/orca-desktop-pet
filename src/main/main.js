@@ -17,11 +17,15 @@ const { execFile } = require('child_process');
 const { musicCommand, swimCommand } = require('./music-words');
 const { Reader } = require('./read/reader');
 const { Helper } = require('./read/helper');
-const { readCommand, pictureCommand } = require('./read/words');
+const { readCommand, sourceOf, pictureCommand } = require('./read/words');
+const { asksScreen, visible } = require('./read/screen');
 const { outline } = require('./read/where');
 const { called } = require('./voice/wake-words');
 const { nod, yoursOnly, control, hush } = require('./voice/turns');
+const { meant } = require('./voice/meant');
 const { Duck } = require('./duck');
+const { fills, Openings, Creep, Visits, PREY, choosePrey } = require('./life');
+const { Logbook } = require('./logbook');
 const { appWindows } = require('./screen/windows');
 const { VOICES } = require('./voice/files');
 const ROOT = path.join(__dirname, '..', '..');     // project folder (or app.asar)
@@ -76,15 +80,14 @@ const SKIN_MENU = [
 ];
 // what the Actions menu offers, grouped
 const ACTION_MENU = [
-  ['Swim', [['follow', 'Follow my pointer'], ['explore', 'Explore'], ['sprint', 'Sprint'], ['glide', 'Glide'], ['circle', 'Circle'],
-    ['figure8', 'Figure-eight'], ['dive', 'Dive'], ['ascend', 'Ascend'], ['porpoise', 'Porpoise'],
-    ['breathe', 'Breathe'], ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], ['far', 'Swim far away'],
+  // the first three groups are things wild orcas are known to do (docs/REAL-ORCAS.md); the last one is only play
+  ['Swim', [['explore', 'Explore'], ['sprint', 'Sprint'], ['glide', 'Glide'], ['dive', 'Dive'], ['ascend', 'Ascend'], ['porpoise', 'Porpoise'],
+    ['breathe', 'Breathe'], ['echolocate', 'Echolocate'], ['fish', 'Chase a fish'], ['circle', 'Circle'], ['far', 'Swim far away'],
     ['close', 'Come close'], ['screen', 'Swim to the other screen']]],
-  ['Tricks', [['roll', 'Barrel roll'], ['doubleroll', 'Double spin'], ['corkscrew', 'Corkscrew'],
-    ['backflip', 'Backflip'], ['frontflip', 'Frontflip'], ['breach', 'Breach'], ['tailslap', 'Tail slap'],
-    ['stalk', 'Spyhop and stare'], ['bellyup', 'Belly-up'], ['dance', 'Dance']]],
-  ['Expressions', [['hello', 'Say hello'], ['greet', 'Greet (nod)'], ['happy', 'Happy'], ['shy', 'Shy'],
-    ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk'], ['echoPreview', 'Echo message (preview)']]],
+  ['Show off', [['breach', 'Breach'], ['stalk', 'Spyhop and stare'], ['tailslap', 'Tail slap'], ['bellyup', 'Belly-up'], ['roll', 'Roll over'], ['doubleroll', 'Roll twice']]],
+  ['Legendary (seen in wild orcas)', [['salmonhat', 'Wear a salmon as a hat'], ['kelp', 'Dress in kelp'], ['rub', 'Pebble massage'], ['wave', 'Wash a seal off the ice'], ['gift', 'Bring you a gift']]],
+  ['Just for fun (not real orca behaviour)', [['follow', 'Follow my pointer'], ['dance', 'Dance'], ['figure8', 'Figure-eight'], ['corkscrew', 'Corkscrew'], ['backflip', 'Backflip'], ['frontflip', 'Frontflip'],
+    ['hello', 'Say hello'], ['greet', 'Nod'], ['happy', 'Happy'], ['shy', 'Shy'], ['yawn', 'Yawn'], ['proud', 'Proud'], ['sulk', 'Sulk'], ['echoPreview', 'Echo message (preview)']]],
   ['Rest', [['corner', 'Rest in a corner'], ['float', 'Float'], ['nap', 'Nap (half-brain sleep)'],
     ['stretch', 'Stretch'], ['wake', 'Wake up']]]
 ];
@@ -99,6 +102,7 @@ const HIDE_KEYS = 'Control+Alt+O';     // on a Mac: Control + Option + O
 let trayMenu = null;         // also opened by right-clicking the orca
 const SPEEDS = [0.8, 0.9, 1, 1.15, 1.3, 1.5];
 let duckOn = true, duck = null;      // Spotify goes down while you or she talk
+let lively = true, fishOn = true, tuckOn = true;      // she notices windows and your pointer; fish swim by; out of sight in full screen
 let askLong = false;         // a long page: she asks where to start, instead of starting with what you can see
 let bargeOn = false;         // also stop for anything you say, without her name
 let wakeOn = true;           // "Orca" calls her and interrupts her. The microphone stays open for it (not while hidden or locked)
@@ -116,6 +120,9 @@ function loadSettings() {
     if (typeof saved.duckOn === 'boolean') duckOn = saved.duckOn;
     if (typeof saved.anyVoice === 'boolean') bargeOn = saved.anyVoice;
     if (typeof saved.callByName === 'boolean') wakeOn = saved.callByName;
+    if (typeof saved.lively === 'boolean') lively = saved.lively;
+    if (typeof saved.fish === 'boolean') fishOn = saved.fish;
+    if (typeof saved.tuck === 'boolean') tuckOn = saved.tuck;
     const v = saved.voiceStyle || {};
     if (v.engine === 'kitten') voiceStyle.engine = 'kitten';
     if (VOICES.some(([id]) => id === v.voice)) voiceStyle.voice = v.voice;
@@ -123,7 +130,7 @@ function loadSettings() {
   } catch (e) { /* first run */ }
 }
 function saveSettings() {
-  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes, voiceOn, readFollow, askFirst: askLong, callByName: wakeOn, anyVoice: bargeOn, duckOn, voiceStyle }, null, 2)); }
+  try { fs.writeFileSync(settingsFile(), JSON.stringify({ skin, perf, moods, nudge: nudgeMinutes, voiceOn, readFollow, askFirst: askLong, callByName: wakeOn, anyVoice: bargeOn, duckOn, lively, fish: fishOn, tuck: tuckOn, voiceStyle }, null, 2)); }
   catch (e) { log('could not save settings', String(e)); }
 }
 // hide or show her instantly, from the menu or the keyboard shortcut
@@ -151,9 +158,9 @@ let nudging = false;         // she is waiting for your click
 const tell = (channel, value) => { if (win && !win.isDestroyed()) win.webContents.send(channel, value); };
 const restartNudgeClock = () => { nudging = false; nudgeDue = Date.now() + nudgeMinutes * 60000; };
 
-// minutes left, next to the menu bar icon
+// next to the menu bar icon: minutes left, and a crossed-out speaker while she cannot hear her name
 function showTimeLeft() {
-  if (tray && isMac) tray.setTitle(focusEnds ? ` ${Math.max(1, Math.ceil((focusEnds - Date.now()) / 60000))}m` : '');
+  if (tray && isMac) tray.setTitle((focusEnds ? ` ${Math.max(1, Math.ceil((focusEnds - Date.now()) / 60000))}m` : '') + (DEAF[ear] ? ' 🔇' : ''));
 }
 
 function startFocus(minutes) {
@@ -181,6 +188,7 @@ function chooseNudge(minutes) {
 function nudgeNow() {
   if (hidden) setHidden(false);
   nudging = true;
+  showHer();
   tell('nudge');
 }
 
@@ -194,7 +202,7 @@ function startClocks() {
     }
     if (!nudgeMinutes || nudging) return;
     if (powerMonitor.getSystemIdleTime() >= 300) restartNudgeClock();   // away: that was a break
-    else if (!hidden && Date.now() >= nudgeDue) nudgeNow();
+    else if (!hidden && !tucked && Date.now() >= nudgeDue) nudgeNow();
   }, 5000);
 }
 
@@ -219,12 +227,13 @@ function watchForReturn() {
     if (idle >= 300) away = true;
     else if (away && idle < 6) {
       away = false;
-      if (moods && !hidden) sendAction('greet');
+      if (moods && !hidden && !tucked) sendAction('greet');
     }
   }, 4000);
 }
 
 function sendAction(id) {
+  if (id !== 'greet') showHer();
   if (win && !win.isDestroyed()) win.webContents.send('action', id);
 }
 function chooseSkin(id) {
@@ -363,6 +372,7 @@ function createWindow() {
     win.webContents.send('skin', skin);
     win.webContents.send('perf', perf);
     win.webContents.send('moods', moods);
+    if (tucked) win.webContents.send('tuck', true);
     sendScreens();
   });
 
@@ -501,10 +511,14 @@ ipcMain.on('voice-hush', (e) => { if (voice && win && !win.isDestroyed() && e.se
 async function askHer(text, max, opts = {}) {
   if (!opts.fromLook && hush(text) && (Date.now() - busyAt < 60000 || (reader && reader.state !== 'off') || !musicCommand(text))) { hushNow(); return; }
   if (!opts.fromLook && reader && reader.state === 'asking' && answerWhere(text)) return;
+  if (!opts.fromLook && LEARN.test(text)) { teachName(); return; }
+  if (!opts.fromLook && LOGBOOK.test(text)) { showLogbook(); endConvo(); return; }
+  if (logbook) logbook.habit('talks');
   const pic = !opts.fromLook && pictureCommand(text);
   if (pic) { startPicture(pic); return; }
   const read = !opts.fromLook && readCommand(text, !!reader && reader.active);      // before music: "pause" means the reading
-  if (read) { readingCommand(read); return; }
+  if (read) { readingCommand(read, text); return; }
+  if (!opts.fromLook && asksScreen(text)) { if (reader) reader.pause(); sayScreen(); return; }
   if (reader) reader.pause();                   // you are talking about something else: she keeps your place
   if (voice) voice.stopSpeaking();
   if (!opts.fromLook && askedToRemember(text)) return;
@@ -535,7 +549,7 @@ const READ_KEYS = 'Control+Alt+R';
 const SKIP_KEYS = 'Control+Alt+Right', BACK_KEYS = 'Control+Alt+Left';
 
 const startPicture = (want = {}) => startReading(null, null, want);       // "what does this picture say?", "what is in this photo?"
-async function startReading(want = {}, src = null, picture = null) {
+async function startReading(want = {}, src = null, picture = null, text = '') {
   if (!reader || !voice || !win || win.isDestroyed() || hidden) return;
   if (!voice.status().speak) { voice.send('voice-problem', 'notinstalled'); return; }
   endConvo();                                                // the microphone stays closed while she reads
@@ -544,10 +558,11 @@ async function startReading(want = {}, src = null, picture = null) {
   chatSay('chat-thinking', true);
   voice.ensureTts();
   let r;
-  try { r = picture ? await reader.picture(picture) : await reader.start(want, src); } catch (e) { log('read failed', String(e && e.message || e)); reader.stop(); r = { ok: false, why: 'failed' }; }
+  try { r = picture ? await reader.picture(picture) : await reader.start(want, src, text); } catch (e) { log('read failed', String(e && e.message || e)); reader.stop(); r = { ok: false, why: 'failed' }; }
+  if (r.ok && logbook) logbook.habit('reads');
   if (r.says) sayLocal(r.says, 'curious');
   else if (!r.ok && r.why === 'noshot') chatSay('voice-problem', 'look-nopermission');
-  else if (!r.ok && r.why !== 'stopped') chatSay('voice-problem', ['nowindow', 'nowords', 'guarded', 'noarticle', 'notrust', 'nofile', 'nofound', 'notopen', 'scanned', 'webpdf'].includes(r.why) ? 'read-' + r.why : 'read-failed');
+  else if (!r.ok && r.why !== 'stopped') chatSay('voice-problem', ['nowindow', 'nowords', 'guarded', 'noarticle', 'notrust', 'nofile', 'nofound', 'notopen', 'nosongs', 'scanned', 'webpdf'].includes(r.why) ? 'read-' + r.why : 'read-failed');
   else if (r.ask) askWhere(r.ask);
 }
 
@@ -587,9 +602,10 @@ function answerWhere(text) {
 }
 const ASK_LATER = 'Press Control, Option, R to start at the top, or pick a part in my menu, under Read to me.';
 
-function readingCommand(c) {
+function readingCommand(c, text = '') {
   cutOff = false;
-  if (c.act === 'read') { startReading(c.want, c.src); return; }
+  if (c.act === 'read') { startReading(c.want, c.src, null, text); return; }
+  if (c.act === 'playing') { if (reader) reader.pause(); sayPlaying(); return; }
   if (!reader) return;
   if (c.act === 'goto') { const r = reader.go(c.want); if (r.ask) askWhere(r.ask); else endConvo(); return; }
   if (c.act === 'stop') { hushNow(); return; }
@@ -649,6 +665,19 @@ ipcMain.on('voice-started', (e, epoch, n) => { if (reader && win && !win.isDestr
 ipcMain.on('voice-idle', (e) => { if (duck && win && !win.isDestroyed() && e.sender === win.webContents) duck.quiet(); });
 ipcMain.on('voice-idle', (e) => { if (reader && win && !win.isDestroyed() && e.sender === win.webContents) reader.finished(); });
 
+// "what is on my screen?": the windows you can see now, by name
+async function sayScreen() {
+  const names = [...new Set(visible(await appWindows(process.pid)).map((w) => w.owner.replace(/ Browser$/, '')))];
+  if (!names.length) { sayLocal('I see no open windows right now.', 'curious'); return; }
+  sayLocal(`On your screen I see ${names.join(', ').replace(/, ([^,]+)$/, ' and $1')}. Tell me what to read.`, 'curious');
+}
+// "what song is this?": asked of the Spotify app on this Mac
+async function sayPlaying() {
+  const out = !isMac ? '' : await new Promise((res) => execFile('osascript', ['-e', 'if application "Spotify" is running then tell application "Spotify" to if player state is playing then return (name of current track) & linefeed & (artist of current track)'], { timeout: 20000 }, (e, o) => res(e ? '' : String(o).trim())));
+  const [song, by] = out.split(/[\r\n]+/);
+  sayLocal(song ? `This is ${song}${by ? `, by ${by}` : ''}.` : 'I do not see a song playing in Spotify.', song ? 'happy' : 'curious');
+}
+
 // ---------------------------------------------------------------- music by asking
 async function playerCommand(act) {
   if (duck && (act === 'volup' || act === 'voldown') && duck.nudge(act === 'volup' ? 15 : -15)) { sayLocal(act === 'volup' ? 'Louder!' : 'Quieter.', 'happy'); return; }
@@ -680,9 +709,9 @@ async function playerCommand(act) {
 function doAction(reply, asked) {
   const a = reply.action;
   if (a.act === 'body') { moveBody(a); deliver(reply); resumeAfter(canSpeak()); return; }
-  if (a.act === 'read') { startReading(); return; }
+  if (a.act === 'read') { startReading({}, sourceOf(asked), null, asked); return; }
   if (a.act === 'look' && /\b(?:picture|photo|image|pic|diagram|chart|poster|meme)s?\b/i.test(asked)) { startPicture({ what: true }); return; }
-  if (a.act === 'look' && /\b(?:read|reading|reed|aloud|out loud|listen|hear)\b/i.test(asked)) { startReading(); return; }       // reading never goes through a picture
+  if (a.act === 'look' && /\b(?:read|reading|reed|aloud|out loud|listen|hear)\b/i.test(asked)) { startReading({}, sourceOf(asked), null, asked); return; }       // reading never goes through a picture
   if (a.act === 'look') { endConvo(); startLook(a.mode, asked); return; }    // the preview needs your click
   if (a.act === 'playlist') playlistCommand(a.name);
   else playerCommand(a.act);
@@ -696,6 +725,7 @@ function moveBody(a) {
     const next = lap && neighbours().find((n) => n.display.id === lap.id);
     if (next) name += '@' + next.side;
   }
+  showHer();
   if (a.name === 'sleep') endConvo();               // listening again would wake her
   chatSay('action', name);
 }
@@ -924,13 +954,77 @@ let offered = false;         // she asked whether to carry on reading
 let cutOff = false;          // you called her in the middle of reading
 let busyAt = 0;              // when you last interrupted her
 let herVoiceUntil = 0, thinking = 0, replyText = '', replyEpoch = 0, turn = 0;
+// A refused microphone does not switch this off for good: the sign shows until it is allowed, then she listens by herself.
 async function chooseWake(on) {
-  if (on && isMac && !(await systemPreferences.askForMediaAccess('microphone'))) { voice.send('voice-problem', 'nomic'); on = false; }
   wakeOn = on;
   saveSettings();
+  log('ear:', on ? 'you turned her name on' : 'you turned her name off');
+  const may = !on || !isMac || await systemPreferences.askForMediaAccess('microphone');
+  if (!may) voice.send('voice-problem', 'nomic');
   refreshEar();
-  if (on) sayLocal('Okay! Say my name, Orca, and I will listen.', 'happy');
+  if (on && may) sayLocal('Okay! Say my name, Orca, and I will listen.', 'happy');
   if (rebuildTrayMenu) rebuildTrayMenu();
+  return on && may;
+}
+// Can she hear her name? on, away (hidden or locked), off (your choice), nomic (macOS says no), silent (the microphone gives nothing), missing (not installed)
+let ear = '';
+const DEAF = { off: 'She is not listening for her name', nomic: 'macOS does not let her use the microphone', silent: 'No sound comes from the microphone' };
+let earTries = 0, earNext = 0;
+function earNow() {
+  if (!voice || !voice.status().listen) return 'missing';
+  if (!wakeOn) return 'off';
+  if (hidden || locked) return 'away';
+  if (isMac && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') return 'nomic';
+  if (voice.deaf && !voice.listening) return 'silent';
+  return ear === 'silent' && (voice.lastAudio || 0) < Date.now() - 2000 ? 'silent' : 'on';
+}
+function showEar() {
+  const was = ear;
+  ear = earNow();
+  if (ear === 'on') earTries = 0;
+  if (ear === 'silent' && voice.waking && Date.now() > earNext) {      // after sleep or a headset change: close it and open it again
+    earNext = Date.now() + (++earTries > 3 ? 5 * 60000 : 20000);
+    voice.closeEar();
+  }
+  if (ear === was) return;
+  log('ear: now', ear);
+  if (tray) tray.setToolTip(DEAF[ear] ? `Orca. ${DEAF[ear]}.` : ear === 'on' ? 'Orca. Say her name and she listens.' : 'Orca');
+  showTimeLeft();
+  if (rebuildTrayMenu) rebuildTrayMenu();
+}
+// once, when she starts: say so when she cannot hear you, instead of leaving you to call her in vain
+function tellIfDeaf() {
+  if (hidden || !DEAF[ear]) return;
+  chatSay('chat-reply', { ok: true, mood: 'shy', text: ear === 'off' ? 'I am not listening for my name. Turn on Listen for "Orca" in my menu.' : ear === 'nomic' ? 'I cannot hear you. Allow the microphone for me: it is in my menu.' : 'I hear nothing from your microphone.' });
+}
+function fixEar() {
+  if (ear === 'nomic' && isMac && systemPreferences.getMediaAccessStatus('microphone') !== 'not-determined') { shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'); return; }
+  earTries = 0; earNext = 0;
+  if (ear === 'silent') { voice.closeEar(); refreshEar(); } else chooseWake(true);
+}
+// She learns how you say her name, by its sound: five times, once. "Orca, learn my voice", or the menu
+const LEARN = /^\W*(?:please |can you |could you )*learn (?:my voice|your name|how i (?:say|pronounce|call)\b.*|my (?:accent|pronunciation))\W*$/i;
+let teaching = null;
+function stopTeaching() { if (!teaching) return; clearTimeout(teaching); teaching = null; voice.teach(false); }
+async function teachName() {
+  if ((!wakeOn || ear === 'nomic') && !(await chooseWake(true))) return;
+  if (!voice || !voice.status().listen) return;
+  stopTeaching(); hushNow();
+  sayLocal('Say my name, just Orca, five times. Wait a moment after each one, and use your normal voice.', 'curious');
+  const begin = () => {
+    if (Date.now() < herVoiceUntil + 300 || thinking > 0) { teaching = setTimeout(begin, 200); return; }
+    endConvo(); refreshEar(); voice.teach(true);
+    chatSay('chat-reply', { ok: true, mood: 'curious', text: 'Now you: Orca (1 of 5)' });
+    teaching = setTimeout(() => { stopTeaching(); sayLocal('I did not hear all five. Choose it again when you are ready.', 'shy'); }, 45000);
+  };
+  teaching = setTimeout(begin, canSpeak() ? 2500 : 4000);
+}
+function taught(n, ok) {
+  if (!teaching) return;
+  if (n < 5) { chatSay('chat-reply', { ok: true, mood: 'happy', text: `Good! Again: Orca (${n + 1} of 5)` }); return; }
+  clearTimeout(teaching); teaching = null;
+  log('ear: name by sound', ok ? 'learned' : 'not learned');
+  sayLocal(ok ? 'Got it! I know how you say my name now.' : 'Those sounded too different from each other. Can we try again, somewhere quieter?', ok ? 'happy' : 'shy');
 }
 const herTurn = () => (!!reader && (reader.state === 'reading' || reader.state === 'finding')) || Date.now() < herVoiceUntil || thinking > 0;
 // the words she is saying about now, so her own voice coming back is not taken for yours
@@ -944,38 +1038,32 @@ function refreshEar() {
   const turn = herTurn();
   if (may && (wakeOn || (bargeOn && (turn || convo)))) voice.openEar({ name: true, busy: turn, any: bargeOn && (turn || !!convo), saying: turn ? sayingNow() : '', music: !!duck && duck.was !== null });
   else voice.closeEar();
+  showEar();
 }
 // you spoke while she was talking, or you called her: quiet at once, and she takes in your whole sentence
 function caughtYou(m) {
-  if (hidden) return;
+  if (hidden || teaching) return;
   if (herTurn()) busyAt = Date.now();
-  caught = { kind: m.kind, sure: m.sure, text: m.text, saying: m.saying, reading: !!reader && reader.state === 'reading' };
-  if (caught.reading) reader.pause();
+  caught = { kind: m.kind, sure: m.sure, clean: !!m.clean, text: m.text, saying: m.saying, reading: !!reader && reader.state === 'reading' };
+  if (caught.reading) reader.pause(); else if (reader && reader.state === 'finding') reader.stop();       // still looking: your new words count instead
   cutOff = caught.reading || cutOff;
   turn++;                                                    // an answer she was still thinking about is dropped
   const keep = convo;
   newConvo();
   if (keep) { convo.until = keep.until; convo.once = keep.once; } else convo.once = true;       // one request each time you call her
   if (canSpeak()) voice.ensureTts();
-  voice.startListening(m.samples);
+  voice.startListening(m.samples, m.kind === 'name' ? 4000 : 0);
 }
 // what she heard after that. Returns the words to act on, or null when there is nothing more to do here.
 function afterCaught(text) {
   const c = caught; caught = null;
   if (!c) return text;
-  const named = called(text, { busy: !!c.saying, saying: c.saying });
-  if (named === null && c.saying) text = yoursOnly(text, c.saying) || yoursOnly(c.text, c.saying);        // one short word can drown in hers: then what the first model heard
-  if (named !== null) { if (/\p{L}{2,}/u.test(named)) return named; voice.startListening(); return null; }       // only her name: she waits for the rest
-  if (c.kind === 'name' && !c.sure) { carryOn(c); return null; }       // the better model did not hear her name
-  if (c.kind === 'name') {                                   // her name was clear at first; was anything said after it?
-    const more = called(c.text) || (text.split(/\s+/).length > 4 ? text : '');
-    // her name came out wrong the second time ("Poker, can you read this"): take the sentence from where the request begins
-    const from = more ? text.toLowerCase().indexOf(more.split(/[\s,.!?]/)[0].toLowerCase()) : -1;
-    if (more) return from >= 0 ? text.slice(from) : more;
-    voice.startListening(); return null;
-  }
-  if (nod(text) && !offered) { carryOn(c); return null; }       // "mm-hm", "wow": you are only listening
-  return text;
+  const m = meant(text, c, reader.active, (t) => !!swimCommand(t) || LEARN.test(t) || LOGBOOK.test(t));
+  if (m.wait && c.again) return text;
+  if (m.wait) { if (c.sure) { caught = { ...c, clean: true, again: true }; voice.startListening(); } else carryOn(c); return null; }       // only her name, and she has waited for more already
+  if (m.no) { carryOn(c); return null; }
+  if (c.kind !== 'name' && nod(text) && !offered) { carryOn(c); return null; }       // "mm-hm", "wow": you are only listening
+  return m.go;
 }
 function carryOn(c) {
   log('ear: not for her');
@@ -1043,6 +1131,93 @@ ipcMain.handle('spotify-status', () => ({
 
 ipcMain.handle('spotify-control', async (_e, act) => (spotify ? spotify.control(act) : { ok: false }));
 
+// ---------------------------------------------------------------- noticing things by herself (life.js)
+// Once a second she learns where the windows are: places and sizes only, not what they are or what is in them.
+let tucked = false, showUntil = 0;       // out of sight while an app fills her screen; she still hears and speaks
+let logbook = null, logWin = null;
+const openings = new Openings(), creep = new Creep(), visits = new Visits();
+let full = false, looking1 = false, nextWindow = 0, nextHunt = 0, visiting = 0;
+const showHer = () => { showUntil = Date.now() + 25000; tuck(); };       // you asked for something you want to see
+const occupied = () => !!focusEnds || !!convo || nudging || thinking > 0 || Date.now() < herVoiceUntil || (!!reader && reader.state !== 'off');
+function tuck() {
+  const reading = !!reader && reader.state === 'reading';
+  const wanted = Date.now() < showUntil || !!convo || (!!reader && reader.state === 'asking') || thinking > 0 || (!reading && Date.now() < herVoiceUntil) || (alive(chatWin) && chatWin.isVisible());
+  const on = tuckOn && full && !wanted;
+  if (on === tucked) return;
+  tucked = on;
+  log(on ? 'full screen: out of sight' : 'full screen: back');
+  tell('tuck', on);
+}
+async function notice() {
+  if (looking1 || hidden || locked || !isMac || !alive(win) || !reader || !reader.helper.installed()) return;
+  looking1 = true;
+  let r;
+  try { r = await reader.helper.ask('windows', { pid: process.pid }, 5000); } finally { looking1 = false; }
+  if (!r || r.error || !Array.isArray(r.windows) || !alive(win)) return;
+  full = fills(r.windows, currentDisplay().bounds);
+  tuck();
+  const w = openings.look(r.windows);
+  if (!w || !lively || tucked || occupied() || Date.now() < nextWindow) return;
+  const b = win.getBounds();
+  if (w.x + w.w <= b.x || w.y + w.h <= b.y || w.x >= b.x + b.width || w.y >= b.y + b.height) return;       // on another screen
+  nextWindow = Date.now() + 20000;
+  tell('window-opened', { x: w.x - b.x, y: w.y - b.y, w: w.w, h: w.h });
+}
+function watchPointer() {
+  if (!lively || hidden || locked || tucked || dragging || !alive(win) || Date.now() < nextHunt || occupied()) { creep.clear(); return; }
+  const p = screen.getCursorScreenPoint(), b = win.getBounds();
+  if (creep.move({ x: p.x - b.x, y: p.y - b.y }, orcaRects && orcaRects.body, Date.now())) { nextHunt = Date.now() + 20000; tell('hunt'); }
+}
+function passTime() {
+  if (hidden || locked || !logbook || powerMonitor.getSystemIdleTime() >= 120) return;
+  logbook.together(5);
+  if (!fishOn || Date.now() < visiting) return;
+  if (visits.pass(5, !tucked && !occupied())) { visiting = Date.now() + 60000; visits.later(); tell('visit', choosePrey(logbook.minutesToday())); }
+}
+function startLife() {
+  logbook = new Logbook(dataDir(), log);
+  setInterval(notice, 1000);
+  setInterval(tuck, 500);
+  setInterval(watchPointer, 60);
+  setInterval(passTime, 5000);
+  setInterval(() => logbook.save(), 60000);
+}
+// what came of it, from her window
+ipcMain.on('met', (e, m) => {
+  if (!alive(win) || e.sender !== win.webContents || !logbook || !m) return;
+  if (m.startled) logbook.habit('startles');
+  if (m.lifted) logbook.habit('strokes');
+  if (m.hunting) { logbook.habit('hunts'); nextHunt = Date.now() + 4 * 60000; }
+  if (m.legend) {
+    const line = { salmonhat: 'How do I look? It is a salmon. Orcas started it in 1987.', kelp: 'Kelp feels lovely on the skin. Wild orcas do this too.', rub: 'Ahh, pebbles. Orcas in Canada have special beaches for this.', wave: 'One wave, no more seal on the ice. Orcas in Antarctica taught me.', gift: 'This is for you. Wild orcas have really done this for people.' }[m.legend];
+    if (line && logbook.legend(m.legend)) { log('legend:', m.legend); chatSay('chat-reply', { ok: true, mood: 'proud', text: line }); }      // she explains it the first time only
+    if (alive(logWin)) logWin.webContents.send('logbook-changed');
+  }
+  if (m.came && PREY.some((f) => f.id === m.came)) visits.next();      // it came: the next one in 10 to 20 minutes, caught or not
+  if (!m.caught || Date.now() > visiting) return;
+  visiting = 0;
+  const c = logbook.caught(m.caught);
+  if (!c) return;
+  log('hunt: caught', m.caught, c.treasure ? 'and found a treasure' : '');
+  const thing = c.treasure && c.treasure.name.toLowerCase();
+  if (thing) chatSay('chat-reply', { ok: true, mood: 'proud', text: `Look what I found: ${/^[aeiou]/.test(thing) ? 'an' : 'a'} ${thing}!` });
+  else if (c.first) chatSay('chat-reply', { ok: true, mood: 'happy', text: `My first ${c.name.toLowerCase()}! It is in my logbook.` });
+  if (alive(logWin)) logWin.webContents.send('logbook-changed');
+});
+
+const LOGBOOK = /^\W*(?:please |can you |could you |can i )*(?:open|show(?: me)?|see|look at)\s+(?:me )?(?:your|her|the|orca'?s)\s+(?:log\s?book|treasures?|catches|fish collection)\b[^,]{0,20}$/i;
+function showLogbook() {
+  if (!logbook) return;
+  if (alive(logWin)) { logWin.show(); logWin.focus(); return; }
+  logWin = new BrowserWindow({
+    width: 1000, height: 700, minWidth: 620, minHeight: 440, title: "Orca's logbook", minimizable: false, fullscreenable: false, center: true, backgroundColor: '#0b2233',
+    webPreferences: { preload: path.join(__dirname, 'logbook-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  logWin.loadFile(path.join(__dirname, '..', 'renderer', 'logbook.html'));
+  logWin.on('closed', () => { logWin = null; });
+}
+ipcMain.handle('logbook-view', (e) => (alive(logWin) && e.sender === logWin.webContents && logbook ? logbook.view() : null));
+
 app.whenReady().then(() => {
   if (isMac && app.dock) app.dock.hide();   // she lives in the menu bar, not the Dock
   trimLog();
@@ -1081,7 +1256,7 @@ app.whenReady().then(() => {
   voice.onSilent = () => {                                   // nothing said: try once more, then stop
     if (!convo) { voice.send('voice-problem', 'nospeech'); return; }
     const c = caught; caught = null;
-    if (c) {
+    if (c && !c.again) {
       const more = c.kind === 'name' && called(c.text, { busy: !!c.saying, saying: c.saying });
       if (more) { voice.onHeard(more); return; }              // "Orca, stop": so short that only the first model caught it
       const t = yoursOnly(c.text, c.saying);
@@ -1100,6 +1275,7 @@ app.whenReady().then(() => {
   reader = new Reader(voice, new Helper(log), {
     targets: () => appWindows(process.pid),
     show: showFile,
+    looking: () => deliver({ ok: true, mood: 'curious', text: 'Let me look.' }),
     changed: readingChanged, log,
     ended: () => sayLocal("That's the end.", 'happy'),
     partEnded: () => sayLocal("That's the end of that part. Press Control, Option, R if you want the rest.", 'happy')
@@ -1107,8 +1283,11 @@ app.whenReady().then(() => {
   reader.follow = readFollow;
   reader.askLong = askLong;
   voice.onCaught = caughtYou;
+  voice.onTaught = taught;
   voice.isCommand = (t) => { const w = called(t), x = w === null ? t : w; return GOODBYE.test(x.trim()) || hush(x) || (readCommand(x, reader.active) || { loose: true }).loose !== true || !!musicCommand(x); };
   win.webContents.once('did-finish-load', refreshEar);
+  startLife();
+  setTimeout(tellIfDeaf, 6000);
   setInterval(refreshEar, 700);                              // whose turn it is changes in many places; this keeps the ear in step
   powerMonitor.on('lock-screen', () => { locked = true; refreshEar(); });
   powerMonitor.on('unlock-screen', () => { locked = false; refreshEar(); });
@@ -1144,6 +1323,7 @@ app.whenReady().then(() => {
       const speaks = !!voice && voice.status().speak, hears = !!voice && voice.status().listen;
       const reading = !!reader && reader.active;
       const settings = [
+        { label: 'Her logbook…', click: showLogbook },
         {
           label: 'Voice',
           enabled: speaks,
@@ -1187,6 +1367,9 @@ app.whenReady().then(() => {
             ...ACTION_MENU.map(([group, items]) => ({ label: group, submenu: items.map(([id, label]) => ({ label, click: () => sendAction(id) })) })),
             { type: 'separator' },
             { label: 'Moods', type: 'checkbox', checked: moods, click: (item) => chooseMoods(item.checked) },
+            { label: 'Notice windows and my pointer', type: 'checkbox', checked: lively, visible: isMac, click: (item) => { lively = item.checked; saveSettings(); } },
+            { label: 'Let her hunt while I work', type: 'checkbox', checked: fishOn, click: (item) => { fishOn = item.checked; saveSettings(); } },
+            { label: 'Hide while an app is full screen', type: 'checkbox', checked: tuckOn, visible: isMac, click: (item) => { tuckOn = item.checked; saveSettings(); tuck(); } },
             { label: 'Performance', submenu: PERF_MENU.map(([id, label]) => ({ label, type: 'radio', checked: id === perf, click: () => choosePerf(id) })) }
           ]
         },
@@ -1264,9 +1447,11 @@ app.whenReady().then(() => {
         { type: 'separator' },
         { label: !reading ? 'Read my screen' : reader.state === 'paused' ? 'Continue reading' : 'Pause reading', accelerator: READ_KEYS, enabled: speaks, click: readKey },
         { label: 'Type to her…', accelerator: CHAT_KEYS, click: showChat },
+        ...(hears && (ear === 'nomic' || ear === 'silent') ? [{ label: `🔇 ${DEAF[ear]}: ${ear === 'nomic' ? 'fix it…' : 'try again'}`, click: fixEar }] : []),
         hears
-          ? { label: 'Listen for "Orca"', type: 'checkbox', checked: wakeOn, click: (item) => chooseWake(item.checked) }
+          ? { label: wakeOn ? 'Listen for "Orca"' : '🔇 Listen for "Orca" (off)', type: 'checkbox', checked: wakeOn, click: (item) => chooseWake(item.checked) }
           : { label: 'Install her voice…', click: installVoiceHelp },
+        ...(hears ? [{ label: 'Teach her how you say Orca…', click: teachName }] : []),
         { label: 'Hide Orca', type: 'checkbox', accelerator: HIDE_KEYS, checked: hidden, click: (item) => setHidden(item.checked) },
         { type: 'separator' },
         { label: 'Settings', submenu: settings },
@@ -1292,4 +1477,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { globalShortcut.unregisterAll(); if (reader) reader.helper.stop(); if (voice) voice.shutdown(); if (duck) duck.quit(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); if (reader) reader.helper.stop(); if (voice) voice.shutdown(); if (duck) duck.quit(); if (logbook) logbook.save(); });

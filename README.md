@@ -44,6 +44,14 @@ She can speak her replies and listen to you. Everything runs on your Mac; nothin
 
 The sound is never saved. Speaking and listening each use a background worker, so she never freezes while thinking.
 
+### If she does not hear her name
+
+Menu, **Teach her how you say Orca**: say "Orca" five times in your normal voice, with a moment between each. She learns the sound of it, so the accent does not matter. She keeps only numbers about that one word, on this Mac, in `name-sound.json`; delete that file and she forgets.
+
+### Reading what is on your screens
+
+She looks over every window you can see, on all your screens, and reads the one your words are about: "Orca, what songs do I have in my playlist?" reads the playlist open in Spotify, scrolling along, even when you are typing somewhere else. "Can you read this?" still means the window in front. "What's on my screen?" names what she sees. Spotify gives apps no text, so she looks at its window to read it, on this Mac only, and keeps nothing.
+
 ## Letting her look at your screen
 
 Only when you ask. Press **Control + Option + L** to show her the window you were just using, or use the menu (**Settings**, **Mind and memory**).
@@ -75,7 +83,7 @@ She also swims into the distance and back, and tips her nose up or down as she c
 
 ## Orca actions
 
-Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest. Expressions also has **Echo message (preview)**, which shows how her words will look: rings of light like sound underwater, with the words floating inside. Nothing speaks through it yet.
+Right-click her → **Actions**, grouped into Swim, Show off, Legendary, Just for fun and Rest. Just for fun also has **Echo message (preview)**, which shows how her words will look: rings of light like sound underwater, with the words floating inside. Nothing speaks through it yet.
 
 | Action | What real orcas are doing |
 | --- | --- |
@@ -84,15 +92,36 @@ Right-click her → **Actions**, grouped into Swim, Tricks, Expressions and Rest
 | Breach | Leaping clear, body bowed and belly up at the top, then falling back |
 | Porpoise | Travelling fast in low leaps |
 | Tail slap | Slapping with the flukes |
-| Barrel roll, belly-up swim | Play |
+| Roll over, belly-up | Rolling at the surface and in play |
 | Echolocate | Clicking and listening for echoes |
 | Chase a fish | Hunting |
 | Nap | Resting one half of the brain at a time |
 
+### Legendary moves
+
+Rare, strange, and all seen in the wild. She does one by herself about once in thirty tricks, and tells you about it the first time.
+
+| Move | Seen where |
+| --- | --- |
+| Wears a salmon as a hat | Puget Sound, 1987 and 2024 |
+| Dresses in kelp | Salish Sea, described in 2025 |
+| Pebble massage | Johnstone Strait, Canada |
+| Washes a seal off the ice | Antarctic Peninsula, 2009 |
+| Brings you a gift | Several oceans, Norway included, 2004 to 2024 |
+
+**Is it all real?** The hunts and legends are. [What Orca does, and what real orcas do](docs/REAL-ORCAS.md) lists every source and says plainly what is only play.
+
+### Her hunts and her logbook
+
+While you work, herring, mackerel, salmon, lumpfish and now and then a seal come by, by season as in Norway. She hunts them the way
+Norwegian orcas do, and the catch hangs from her mouth before she swallows it. **Her logbook…** in the menu is a book you can leaf
+through: pull a page by its edge, click it, or use the arrow keys. Treasures and milestones are enamel pins to collect;
+the ones you have not earned yet wait as outlines. It holds dates, minutes and counts, and stays on your Mac.
+
 **Two monitors:** she swims across, showing on both screens at once. Drag her to the shared edge, or choose **Actions → Swim to the other screen**.
 She also visits on her own now and then.
 
-Also: explore, sprint, glide, circle, figure-eight, dive, ascend, double spin, corkscrew, backflip,
+Also: explore, sprint, glide, circle, dive, ascend and roll twice. Just for fun, and not real orca behaviour: figure-eight, corkscrew, backflip,
 frontflip, dance, greet, happy, shy, yawn, proud, sulk, float, stretch and wake up.
 The actions are silent.
 
@@ -301,7 +330,8 @@ src/main/       the desktop window, menu bar icon, Spotify (runs in Node)
 src/renderer/   the orca herself: page, 3D drawing, swimming logic
 assets/         the two 3D models and icons
 tools/          model shrinking, Blender preview and debugging scripts
-docs/           how it works, development log, screenshot
+docs/           how it works, sources about real orcas, development log, screenshot
+design/         the gallery of looks for her logbook and prey
 ```
 
 Want to understand or change her? Read **[How it works](docs/HOW-IT-WORKS.md)**.
@@ -320,5 +350,5 @@ Tools used, with thanks: [NOTICE.md](NOTICE.md) (Hi3D, Claude, Three.js, Electro
 
 - One monitor only (the primary one).
 - The jaw is moved by code, not bones, so the mouth corners may look soft.
-- She floats above full-screen apps, so hide her before presenting or screen sharing.
+- She hides when an app fills the screen, but not when you share your screen: hide her yourself then.
 - Unsigned build, so macOS or Windows may warn on first launch.

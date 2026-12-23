@@ -7,7 +7,7 @@ function run() {
   const o = $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements;
   const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(o, $.kCGNullWindowID)));
   return JSON.stringify(l.map((w) => ({ id: w.kCGWindowNumber, owner: w.kCGWindowOwnerName || '', name: w.kCGWindowName || '',
-    layer: w.kCGWindowLayer, pid: w.kCGWindowOwnerPID, w: w.kCGWindowBounds ? w.kCGWindowBounds.Width : 0, h: w.kCGWindowBounds ? w.kCGWindowBounds.Height : 0 })));
+    layer: w.kCGWindowLayer, pid: w.kCGWindowOwnerPID, x: w.kCGWindowBounds ? w.kCGWindowBounds.X : 0, y: w.kCGWindowBounds ? w.kCGWindowBounds.Y : 0, w: w.kCGWindowBounds ? w.kCGWindowBounds.Width : 0, h: w.kCGWindowBounds ? w.kCGWindowBounds.Height : 0 })));
 }`;
 
 function list() {

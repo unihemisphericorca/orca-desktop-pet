@@ -11,6 +11,7 @@
 //   turn     scroll that PDF to a place on a page
 //   picture  the words in one picture it reported, in a picture file, or in the visible part of the window
 //   scan     the words on scanned pages of a PDF
+//   wheel    scroll an app that gives no text (Spotify) at one place in its window, as a mouse wheel would
 // It never clicks, types, presses keys or reads what is inside password or other input fields.
 import AppKit
 import ApplicationServices
@@ -103,10 +104,10 @@ func browserPdf(_ page: AXUIElement) -> AXUIElement? {
 }
 
 // ---- words in pictures
-func words(_ image: CGImage, _ describe: Bool = false) -> (lines: [[String: Any]], looks: [String]) {
+func words(_ image: CGImage, _ describe: Bool = false, quick: Bool = false) -> (lines: [[String: Any]], looks: [String]) {
   let req = VNRecognizeTextRequest()
-  req.recognitionLevel = .accurate; req.usesLanguageCorrection = true
-  if #available(macOS 13.0, *) { req.automaticallyDetectsLanguage = true }
+  req.recognitionLevel = .accurate; req.usesLanguageCorrection = !quick
+  if #available(macOS 13.0, *), !quick { req.automaticallyDetectsLanguage = true }
   let kind = VNClassifyImageRequest()
   try? VNImageRequestHandler(cgImage: image, options: [:]).perform(describe ? [req, kind] : [req])
   let lines = (req.results ?? []).compactMap { o -> [String: Any]? in
@@ -118,7 +119,7 @@ func words(_ image: CGImage, _ describe: Bool = false) -> (lines: [[String: Any]
   return (lines, Array(looks))
 }
 // what the window shows inside this box (screen points), even when another window covers it
-func shot(_ pid: pid_t, _ window: CGRect, _ box: CGRect) -> CGImage? {
+func shot(_ pid: pid_t, _ window: CGRect, _ box: CGRect, _ scale: CGFloat = 9) -> CGImage? {
   guard #available(macOS 14.0, *) else { return nil }
   _ = CGMainDisplayID()                          // connects this small program to the screen; without it the next call stops it
   let done = DispatchSemaphore(value: 0)
@@ -129,7 +130,7 @@ func shot(_ pid: pid_t, _ window: CGRect, _ box: CGRect) -> CGImage? {
     let mine = all.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
     func off(_ w: SCWindow) -> CGFloat { abs(w.frame.minX - window.minX) + abs(w.frame.minY - window.minY) + abs(w.frame.width - window.width) + abs(w.frame.height - window.height) }
     guard let w = mine.min(by: { off($0) < off($1) }), off(w) < 40 else { return }
-    let filter = SCContentFilter(desktopIndependentWindow: w), c = SCStreamConfiguration(), k = CGFloat(filter.pointPixelScale)
+    let filter = SCContentFilter(desktopIndependentWindow: w), c = SCStreamConfiguration(), k = min(scale, CGFloat(filter.pointPixelScale))
     c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); c.showsCursor = false; c.ignoreShadowsSingleWindow = true
     guard let all = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: c) else { return }
     out = all.cropping(to: CGRect(x: (box.minX - w.frame.minX) * k, y: (box.minY - w.frame.minY) * k, width: box.width * k, height: box.height * k))
@@ -191,6 +192,7 @@ final class Walk {
   var blocks: [Block] = [], nodes = 0, nextId = 0
   var images: [[String: Any]] = []
   var password = false
+  var inner: [AXUIElement] = []       // pages inside this page: often ads, but some sites (courses, documents) keep everything in one
   var pdf = false
   var editor = false                 // Obsidian: the lines of the note on screen, to know where to scroll
   let until = Date().addingTimeInterval(15)
@@ -223,7 +225,7 @@ final class Walk {
       return
     }
     if i.role == "AXListMarker" || i.sub == "AXSuperscriptStyleGroup" || SKIP.contains(i.role) { return }
-    if i.role == "AXWebArea" && nodes > 1 { return }                        // pages inside the page: ads, embeds, comments
+    if i.role == "AXWebArea" && nodes > 1 { inner.append(e); return }        // ads, embeds, comments: looked at afterwards, see innerPage
     if i.role == "AXTextArea" && editor {
       for c in i.kids { go(c, "p", 0, zones, path + [-1], names, false); flush("p", 0, zones, path + [-1], names) }
       return
@@ -263,6 +265,24 @@ final class Walk {
   }
 }
 
+// A page inside the page that fills much of the window and holds more words than what is around it is the real one.
+func innerPage(_ outer: Walk) -> (walk: Walk, el: AXUIElement)? {
+  let words = { (w: Walk) in w.blocks.reduce(0) { $0 + $1.text.count } }
+  var best = outer, el: AXUIElement?, box = view
+  for _ in 0..<3 {
+    let big = best.inner.compactMap { e in frame(e).map { (e, $0.intersection(box)) } }.filter { !$0.1.isNull && $0.1.width * $0.1.height >= box.width * box.height * 0.35 }
+    guard let (e, f) = big.max(by: { $0.1.width * $0.1.height < $1.1.width * $1.1.height }) else { break }
+    let w = Walk()
+    w.go(e, "p", 0, [], [], "", false)
+    w.password = w.password || outer.password
+    if words(w) <= words(best) && w.inner.isEmpty { break }
+    best = w; el = e; box = f
+  }
+  guard let e = el, words(best) > words(outer) else { return nil }
+  view = box
+  return (best, e)
+}
+
 func reply(_ o: [String: Any]) {
   if let d = try? JSONSerialization.data(withJSONObject: o) { FileHandle.standardOutput.write(d + Data([10])) }
 }
@@ -270,7 +290,7 @@ func reply(_ o: [String: Any]) {
 func handle(_ m: [String: Any]) {
   let id = m["id"] ?? 0
   let pid = pid_t((m["pid"] as? NSNumber)?.intValue ?? 0)
-  if !AXIsProcessTrusted() && !["pdf", "scan"].contains(m["do"] as? String ?? "") && m["file"] == nil { reply(["id": id, "error": "notrust"]); return }
+  if !AXIsProcessTrusted() && !["pdf", "scan", "windows"].contains(m["do"] as? String ?? "") && m["file"] == nil { reply(["id": id, "error": "notrust"]); return }
   switch m["do"] as? String {
   case "window":
     guard let w = mainWindow(pid) else { reply(["id": id, "error": "nowindow"]); return }
@@ -320,14 +340,17 @@ func handle(_ m: [String: Any]) {
       let el = e as! AXUIElement
       if str(el, "AXSubrole") != "AXSecureTextField" { selected = str(el, "AXSelectedText") }
     }
-    let walk = Walk()
+    var walk = Walk(), inside = ""
     walk.pdf = paper != nil
     walk.editor = (m["editor"] as? Bool) ?? false
     if page == nil { for k in kids(w) { walk.go(k, "p", 0, ["document"], [], "", false); walk.flush("p", 0, ["document"], [], "") } }
-    else { walk.go(root, "p", 0, [], [], "", false) }
+    else {
+      walk.go(root, "p", 0, [], [], "", false)
+      if paper == nil, let i = innerPage(walk) { walk = i.walk; inside = str(i.el, "AXTitle") }
+    }
     kept = walk.blocks.map { ($0.el, $0.range) }
     if page == nil, let big = walk.blocks.max(by: { $0.text.count < $1.text.count }), let a = scroller(big.el).flatMap({ frame($0) }) { view = view.intersection(a) }
-    reply(["id": id, "selected": selected, "password": walk.password, "nodes": walk.nodes, "pdf": paper != nil, "height": view.height, "images": walk.images, "blocks": walk.blocks.enumerated().map { (i, b) -> [String: Any] in
+    reply(["id": id, "selected": selected, "password": walk.password, "nodes": walk.nodes, "pdf": paper != nil, "inside": inside, "height": view.height, "images": walk.images, "blocks": walk.blocks.enumerated().map { (i, b) -> [String: Any] in
       let f = place(i, 0)
       return ["k": b.kind, "l": b.level, "t": b.text, "links": b.links, "z": b.zones, "p": b.path, "n": b.names, "y": (f?.minY ?? -99999) - view.minY, "h": f?.height ?? 0]
     }])
@@ -363,6 +386,7 @@ func handle(_ m: [String: Any]) {
     guard let win = mainWindow(pid), let whole = frame(win) else { reply(["id": id, "error": "nowindow"]); return }
     if !CGPreflightScreenCaptureAccess() { if (m["ask"] as? Bool) ?? false { CGRequestScreenCaptureAccess() }; reply(["id": id, "error": "noshot"]); return }
     var box = view.isEmpty ? whole : view.intersection(whole)
+    if let p = m["piece"] as? [Double], p.count == 4 { box = CGRect(x: whole.minX + whole.width * p[0], y: whole.minY + whole.height * p[1], width: whole.width * p[2], height: whole.height * p[3]).intersection(whole) }       // x, y, width, height as parts of the window
     var im: CGImage?
     if let n = (m["pic"] as? NSNumber)?.intValue {
       guard pics.indices.contains(n), var f = frame(pics[n]) else { reply(["id": id, "error": "gone"]); return }
@@ -381,10 +405,32 @@ func handle(_ m: [String: Any]) {
         if im == nil { break }
         if let now = frame(pics[n]), abs(now.minY - f.minY) < 2, abs(now.height - f.height) < 2 { break }
       }
-    } else if box.width > 20, box.height > 15 { im = shot(pid, whole, box) }
-    guard let im = im else { reply(["id": id, "error": "noshot"]); return }
-    let w = words(im, describe)
+    } else if box.width > 20, box.height > 15 { im = shot(pid, whole, box, CGFloat((m["scale"] as? NSNumber)?.doubleValue ?? 9)) }
+    guard let im = im else { reply(["id": id, "error": "unseen"]); return }
+    let w = words(im, describe, quick: m["scale"] != nil)
     reply(["id": id, "lines": w.lines, "looks": w.looks, "high": box.height])
+  case "wheel":                     
+    guard let win = mainWindow(pid), let whole = frame(win), AXIsProcessTrusted() else { reply(["id": id, "error": "nowindow"]); return }
+    let at = CGPoint(x: whole.minX + whole.width * CGFloat((m["x"] as? NSNumber)?.doubleValue ?? 0.5), y: whole.minY + whole.height * CGFloat((m["y"] as? NSNumber)?.doubleValue ?? 0.5))
+    let all = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    // only when that window is really the one on top there: the scroll must not land in something else
+    let top = all.first { w in
+      guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0, (w[kCGWindowOwnerName as String] as? String) != "Orca Pet", let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return false }
+      return r.contains(at)
+    }
+    guard (top?[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { reply(["id": id, "error": "covered"]); return }
+    let back = CGEvent(source: nil)?.location
+    var left = (m["by"] as? NSNumber)?.intValue ?? 0         // points; down is positive
+    while left != 0 {
+      let step = max(-120, min(120, left)); left -= step
+      guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(-step), wheel2: 0, wheel3: 0) else { break }
+      e.location = at
+      e.post(tap: .cgSessionEventTap)
+      usleep(8_000)
+    }
+    usleep(30_000)
+    if let back = back { CGWarpMouseCursorPosition(back); CGAssociateMouseAndMouseCursorPosition(1) }       // a wheel event takes the pointer along: put it back where you had it
+    reply(["id": id, "ok": true])
   case "scan":
     guard let doc = PDFDocument(url: URL(fileURLWithPath: m["file"] as? String ?? "")), !doc.isLocked else { reply(["id": id, "error": "nofile"]); return }
     let from = max(1, (m["from"] as? NSNumber)?.intValue ?? 1), count = (m["count"] as? NSNumber)?.intValue ?? 2
@@ -399,6 +445,14 @@ func handle(_ m: [String: Any]) {
       }
     }
     reply(["id": id, "lines": lines, "pages": doc.pageCount])
+  case "windows":                   // which windows are where: places and sizes only, no titles
+    let all = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    reply(["id": id, "windows": all.compactMap { w -> [String: Any]? in
+      guard let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue, layer >= 0, layer < 1000, (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != pid,
+            ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0.05,
+            let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.width >= 100, r.height >= 80 else { return nil }
+      return ["id": (w[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0, "owner": w[kCGWindowOwnerName as String] as? String ?? "", "layer": layer, "x": r.minX, "y": r.minY, "w": r.width, "h": r.height]
+    }])
   case "rest":
     rest(); kept = []; pics = []; reply(["id": id, "ok": true])
   default: reply(["id": id, "error": "unknown"])

@@ -3,6 +3,7 @@
 const { parentPort, workerData } = require('worker_threads');
 const sherpa = require('sherpa-onnx-node');
 const { unfinished } = require('./turns');
+const { onlyName } = require('./meant');
 
 const RATE = 16000;
 const WINDOW = 512;
@@ -16,9 +17,11 @@ const vad = new sherpa.Vad({
   sampleRate: RATE, numThreads: 1, debug: false
 }, 40);
 let buffer = new sherpa.CircularBuffer(40 * RATE);
-let done = true, said = '', quiet = 0, blank = false, spoke = false, told = false;
+let done = true, said = '', quiet = 0, blank = false, spoke = false, told = false, patience = 0;
 
 // Silence, after the 0.55 s the detector already waits, before she takes it that you have finished.
+// When she was called by name and only that was heard so far, she keeps listening without a break: starting again would
+// cut off the first word of your command.
 const FINISHED = 0.75 * RATE, STILL_THINKING = 2.2 * RATE;
 
 function transcribe(samples) {
@@ -47,12 +50,12 @@ function listen(samples) {
     if (spoke) { quiet = 0; if (!told) { told = true; parentPort.postMessage({ type: 'speech' }); } } else quiet += WINDOW;
     if (!vad.isEmpty()) drain();
     if (blank && !said && !spoke && quiet >= RATE) { blank = false; parentPort.postMessage({ type: 'nothing' }); }
-    if (said && !spoke && quiet >= (unfinished(said) ? STILL_THINKING : FINISHED)) finish(said);
+    if (said && !spoke && quiet >= (patience && onlyName(said) ? patience : unfinished(said) ? STILL_THINKING : FINISHED)) finish(said);
   }
 }
 
 parentPort.on('message', (m) => {
-  if (m.type === 'start') { vad.reset(); buffer.reset(); done = false; said = ''; quiet = 0; told = false; blank = false; if (m.before) listen(m.before); return; }
+  if (m.type === 'start') { vad.reset(); buffer.reset(); done = false; said = ''; quiet = 0; told = false; blank = false; patience = (m.patience || 0) / 1000 * RATE; if (m.before) listen(m.before); return; }
   if (m.type === 'check') { parentPort.postMessage({ type: 'checked', id: m.id, text: transcribe(m.samples) }); return; }        // was that her name?
   if (m.type === 'enough') { if (!done && said && !spoke) finish(said); return; }        // it is a command she knows: no need to wait
   if (done) return;

@@ -188,4 +188,4 @@ function answer(text, options, lines, title) {
   return q.length && q.length <= 6 && find(lines, about, title) ? { about, only } : null;
 }
 
-module.exports = { wanted, outline, find, decide, answer, wordsIn };
+module.exports = { tokens, near, fit, wanted, outline, find, decide, answer, wordsIn };

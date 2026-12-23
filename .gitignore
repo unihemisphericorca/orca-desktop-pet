@@ -19,3 +19,6 @@ settings.json
 
 # built by `npm run reader`
 native/orca-read
+
+# her logbook, when run from source
+logbook.json*

@@ -56,6 +56,24 @@ function called(heard, { loose = false, busy = false, saying = '', cut = false }
   let got = find(text, STRICT, o);
   if (got === null && loose) got = find(text, LOOSE, { ...o, hers: new Set(String(saying).toLowerCase().match(/[a-z']+/g) || []) });
   if (got === '') { const b = /\b(stop|wait|pause)[\s,.!?]+\S+(?:\s\S+)?\W*$/i.exec(text); if (b && got === '') return b[1]; }       // "Stop, Orca": the word before her name was the message
+  // "Aka, can you read this", "Awk, stop reading": a word like her name, then clearly a request. Not a plain "okay"
+  if (got === null && !busy && !cut) { const r = REQUEST.exec(text); if (r && (loose || !/^o ?k(?:ay)?$/i.test(r[1]))) return r[2].trim(); }
   return got;
 }
-module.exports = { called };
+const REQUEST = /^\W*((?:h|w|y|f)?(?:[aou]{1,2}|al|ul)[rlwv]?(?:c|k|ck|g|kh|ch|q)+(?:a|ah|o|oh|er|ar|or|as|us|e|ay)?|ok|orcher|ogre)[\s,.!?]+((?:can you|could you|will you|please|stop|read|what|who|where|when|why|how|tell|play|pause|skip|continue|open|go|be quiet)\b.*)$/i;
+// While she talks, a short burst of your voice comes through clipped, and "Orca" is heard as "okay", "oh God" or "or could".
+// Returns null, or { text, sure }: sure when a word like "stop" follows; otherwise she only falls quiet and listens, and
+// carries on by herself when nothing is asked.
+const NEAR = /^(?:(?:hey|hello|oh) )?(?:(?:h|w|y)?(?:[aou]{1,2}[rlw]?h?|or|al|aw)(?:c|k|ck|g|kh|ch|q)+(?:a|ah|o|oh|er|ar|or|as|a's|ers|us|ay|e|re)?s?|okay|ok|o k|ogre|orchid|orchard|occur|oh (?:god|good|guy|car|cut|gosh|ok|okay|come|got)|or (?:could|can|cut|car|go|god|good|got|the|to|a|at|what|come|else)|all (?:could|good|go)|our (?:car|god)|i (?:got|go)|walk her|hawk her)$/;
+const STOPS = /\b(?:stop|stops|stopped|pause|quiet)(?: (?:it|that|now|please|talking|reading|the reading|for now))*$/;
+function nearly(heard, saying = '') {
+  const t = (String(heard).toLowerCase().match(/[a-z']+/g) || []).join(' '), w = t.split(' '), hers = new Set(String(saying).toLowerCase().match(/[a-z']+/g) || []);
+  if (!t || w.length > 5) return null;
+  const s = STOPS.exec(t);
+  if (s) {                                                   // "... stop", short, and she is not saying that word herself
+    const before = t.slice(0, s.index).trim();
+    return before && before.split(' ').length <= 2 && !hers.has(s[0].split(' ')[0]) && !/\b(?:you|please|i|we|he|she|they|it|let's|lets|must|will|just|and|then|did|does|don't|not|never|can't|bus|to|non|full|the|a)\b/.test(before) ? { text: `Orca, ${s[0].replace(/^stop(?:s|ped)/, 'stop')}.`, sure: true } : null;
+  }
+  return NEAR.test(t) && !w.some((x) => x.length > 2 && hers.has(x)) ? { text: String(heard), sure: false } : null;
+}
+module.exports = { called, nearly };

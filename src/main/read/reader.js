@@ -2,7 +2,8 @@
 // sentence by sentence, scrolls the window along, and keeps your place when you pause.
 const { pick, sentences, withPictures } = require('./pick');
 const { paragraphs, worth, prose, asPdf, looksLike } = require('./picture');
-const { decide, answer } = require('./where');
+const { decide, answer, fit, tokens } = require('./where');
+const { visible, about: aboutWhat, score, songTable, library, sameSong } = require('./screen');
 const { readNote } = require('./note');
 const { isChat, pickChat } = require('./chat');
 const { isPdf, isDoc, isPrivate, docBlocks, paper, findFile } = require('./file');
@@ -27,6 +28,19 @@ function screenful(page, seen) {
   return a < 0 || near < 60 ? [] : body.slice(a, a + 400).filter((b) => b.t.length > 12 || b.k === 'h').map((b) => ({ i: b.i, kind: b.k, l: b.l, text: b.t }));
 }
 
+// A few selected words left over from a double click are not a request to read only those. They count when you say so,
+// when they make at least a sentence, or when the window has nothing more to read.
+const POINTS = /\b(?:select\w*|highlight\w*|marked)\b/i;
+function leftover(page, text, high) {
+  const s = String(page.selected || '').trim();
+  if (!s || POINTS.test(text)) return false;
+  const all = page.blocks.reduce((n, b) => n + b.t.length, 0);
+  if (all < s.length * 3 + 200) return false;
+  if (s.length < 60) return true;
+  const at = page.blocks.find((b) => b.t.length > 20 && (s.includes(b.t.slice(0, 60)) || b.t.includes(s.slice(0, 60))));
+  return !!at && at.y > -90000 && (at.y > high || at.y + at.h < 0) && s.length < 400;       // out of sight: you forgot about it
+}
+
 class Reader {
   // hooks: targets() -> windows front to back, each { pid, owner, name }; say(text, mood); changed(); log()
   constructor(voice, helper, hooks) {
@@ -34,38 +48,122 @@ class Reader {
     this.state = 'off';              // off, finding, asking (where to start), reading, paused
     this.follow = true;              // scroll the page along (your choice in the menu)
     this.askLong = false;            // long page and you did not say which part: she asks instead of starting with what you see (your choice in the menu)
+    this.textless = new Set();       // apps that give no text, only a picture of it
     this.reset();
   }
-  reset() { this.open_ = true; this.part = ''; this.partEnd = 0; this.options = []; this.back_ = null; this.sent = []; this.lines = []; this.at = 0; this.epoch = 0; this.pid = 0; this.title = ''; this.shownLine = -1; this.lastY = null; this.hold = 0; this.seen = new Set(); this.more = true; this.by = 'block'; this.redrawn = false; this.scan = null; this.endsAt = 0; this.long = new Map(); this.looked = false; }       // by: how the window is followed: block (web page), words (note, PDF in a browser), sheet (PDF in Preview)
+  reset() { this.open_ = true; this.part = ''; this.partEnd = 0; this.options = []; this.back_ = null; this.sent = []; this.lines = []; this.at = 0; this.epoch = 0; this.pid = 0; this.title = ''; this.shownLine = -1; this.lastY = null; this.hold = 0; this.seen = new Set(); this.more = true; this.by = 'block'; this.redrawn = false; this.scan = null; this.endsAt = 0; this.long = new Map(); this.looked = false; this.list = null; this.job = null; }       // by: how the window is followed: block (web page), words (note, PDF in a browser), sheet (PDF in Preview)
   set(state) { this.state = state; this.hooks.changed(state); }
   get active() { return this.state === 'reading' || this.state === 'paused'; }
 
   // The window in front is read. Only if it holds no article is a browser window behind it tried.
   // src: what you named ("read the PDF", "read what Claude said", "the PDF called ..."), see words.js
-  async start(want = {}, src = null) {
-    const wins = await this.hooks.targets();
+  // text: your whole sentence, to find the window it is about among everything you can see
+  async start(want = {}, src = null, text = '') {
+    const wins = visible(await this.hooks.targets());
+    this.asked = text;
     if (src && src.file) {
       const f = await findFile(src.file);
       if (!f) return { ok: false, why: 'nofound' };
       if (isPrivate(f)) return { ok: false, why: 'guarded' };
       const w = await this.hooks.show(f);                    // put it on your screen first, then read it there
-      return w ? this.open(w, want, f) : { ok: false, why: 'nofile' };
+      return w ? this.open(w, want, f, true) : { ok: false, why: 'nofile' };
     }
     const named = src && wins.find((w) => src.app.test(w.owner) || (src.title && src.title.test(w.name)));
-    if (src && src.must && !named) return { ok: false, why: 'notopen' };
-    const front = named || wins[0];
+    if (src && (src.kind === 'songs' || want.songs || want.lists)) return named ? this.songs(named, want) : { ok: false, why: 'nosongs' };
+    let front = named || wins[0];
+    if (!named && (!src || src.words)) {
+      const q = src ? src.words : aboutWhat(text), w = q.length && await this.windowAbout(wins, q);
+      if (w) front = w; else if (src && src.must) return { ok: false, why: 'notopen' };
+      if (w && w !== wins[0]) this.hooks.log('read: another window fits your words');
+    } else if (src && src.must && !named) return { ok: false, why: 'notopen' };
     if (src && !src.file && /Claude|ChatGPT/i.test(src.app.source)) want = { newest: true, ...want };
     let r = await this.open(front, want);
+    if (!r.ok && r.why === 'few') {
+      r = await this.lookAtWindow(front);
+      if (!r.ok && r.why !== 'stopped') { this.hooks.log(`read: little text in ${front.owner}, and looking did not help (${r.why})`); r = await this.open(front, want, '', true); }
+    }
     if (!r.ok && r.why === 'noarticle') { const q = await this.lookAtWindow(front); if (q.ok || q.why === 'stopped') return q; }       // its words are a picture: a photo, a scan, a drawing app
     if (!r.ok && r.why === 'noarticle' && !named) {
       // nothing to read in front: the other windows you can see, a browser first
       const others = wins.slice(1).filter((w, n, a) => w.pid !== front.pid && w.h > 300 && a.findIndex((x) => x.pid === w.pid) === n && !GUARDED_APPS.some((g) => g.test(w.owner)) && !PRIVATE.test(w.name));
-      for (const w of others.sort((a, b) => BROWSER.test(b.owner) - BROWSER.test(a.owner)).slice(0, 2)) { const q = await this.open(w, want); if (q.ok || q.why === 'stopped') { r = q; break; } }
+      for (const w of others.sort((a, b) => BROWSER.test(b.owner) - BROWSER.test(a.owner)).slice(0, 2)) { const q = await this.open(w, want, '', true); if (q.ok || q.why === 'stopped') { r = q; break; } }
     }
     return r;
   }
 
-  async open(w, want, file = '') {
+  // the window that shows what you named. The one in front wins when it fits as well as any other; null when none does
+  async windowAbout(wins, q) {
+    let best = null;
+    for (const w of wins.slice(0, 6)) {
+      if (GUARDED_APPS.some((g) => g.test(w.owner)) || PRIVATE.test(w.name)) continue;
+      let s = score(q, `${w.owner} ${w.name}`);
+      if (s < 1) {
+        const page = this.textless.has(w.pid) ? { blocks: [] } : await this.helper.ask('blocks', { pid: w.pid });
+        let shown = page.error || page.password ? '' : page.blocks.filter((b) => b.y > -20 && b.y < page.height).map((b) => b.t).join(' ');
+        if (!page.error && !page.password && shown.length < 20) {       // it gives no text (Spotify, some games): look at it
+          if (page.nodes < 60) this.textless.add(w.pid);
+          const r = await this.helper.ask('picture', { pid: w.pid }, 40000);
+          if (!r.error) shown = r.lines.map((l) => l.t).join(' ');
+        }
+        s = Math.max(s, score(q, shown));
+      }
+      if (s >= 0.6 && (!best || s > best.s + 0.25)) best = { w, s };
+      if (best && best.s >= 1) break;
+    }
+    this.helper.ask('rest');
+    return best && best.w;
+  }
+
+  // the songs of the playlist that is open, or the playlists you have. Spotify gives no text, so she looks at its window,
+  // only at that window, on this Mac. She starts at the top and scrolls it along while she reads.
+  async songs(w, want) {
+    if (this.state === 'finding') return { ok: false, why: 'stopped' };
+    this.voice.stopSpeaking(); this.reset(); this.set('finding');
+    const fail = (why, says) => { this.helper.ask('rest'); this.set('off'); return says ? { ok: true, says } : { ok: false, why }; };
+    this.pid = w.pid;
+    this.hooks.looking();
+    const high = w.h || 1000;
+    if (!want.lists && this.follow) { await this.helper.ask('wheel', { pid: w.pid, x: 0.45, y: 0.6, by: -8000 }); await wait(700); }
+    // the middle first, which is quicker; the whole window when the list is not there
+    let r = await this.lookAt(want.lists ? [0, 0, 0.3, 1] : [0.14, 0.04, 0.5, 0.9]), t = r.error || want.lists ? null : songTable(r.lines, high);
+    if (!r.error && !want.lists && !(t && t.rows.length) && this.state === 'finding') { r = await this.lookAt([0, 0, 1, 1]); t = r.error ? null : songTable(r.lines, high); }
+    if (this.state !== 'finding') return { ok: false, why: 'stopped' };
+    if (r.error) return fail(r.error === 'noshot' ? 'noshot' : 'failed');
+    const mine = library(r.lines), all = (l) => l.slice(0, 8).join(', ').replace(/, ([^,]+)$/, ', and $1');
+    if (want.lists) return mine.length ? fail('', `I can see ${mine.length === 1 ? 'one playlist' : mine.length + ' playlists'}: ${all(mine)}.`) : fail('nosongs');
+    this.hooks.log(`read: songs, ${r.lines.length} lines seen, ${t ? t.rows.length : 'no'} songs`);       // counts only
+    if (!t || !t.rows.length) return fail('', `No playlist is open in Spotify.${mine.length ? ` I can see ${all(mine)}.` : ''} Open one and ask me again.`);
+    if (want.named && t.title && fit(tokens(want.named), tokens(t.title)) < 0.5 && !t.title.toLowerCase().includes(want.named)) return fail('', `${t.title} is open now, not ${want.named}. Open that one and ask me again.`);
+    this.title = ''; this.more = false; this.looked = false;
+    this.list = t.ended || !this.follow ? null : { col: t.col, high, rows: t.rows = t.rows.filter((s, n) => !t.rows.slice(0, n).some((o) => sameSong(o, s))), left: t.count, x: t.col.x, y: Math.min(0.145, t.top), misses: 0 };
+    if (this.list && t.count && t.rows.length >= t.count) this.list = null;
+    this.add([{ i: -1, kind: 'p', text: `${t.title || 'This playlist'}${t.count ? `, ${t.count} song${t.count === 1 ? '' : 's'}` : ''}.` }, ...t.rows.map((s) => this.song(s))]);
+    for (const l of this.lines) l.still = true;
+    return this.settle({ whole: true });
+  }
+  // the words in one piece of the window (x, y, width, height, as parts of it), with their places in the whole window
+  async lookAt(p) {
+    const r = await this.helper.ask('picture', { pid: this.pid, ask: true, piece: p }, 40000);
+    return r.error ? r : { lines: r.lines.map((l) => ({ ...l, x: p[0] + l.x * p[2], y: p[1] + l.y * p[3], w: l.w * p[2], h: l.h * p[3] })) };
+  }
+  song(s) { return { i: -1, kind: 'li', text: `${s.title}${s.by ? `, by ${s.by}` : ''}.`, again: true, one: true }; }
+  // the next songs, while she is still reading the ones before
+  async moreSongs() {
+    const L = this.list;
+    const r0 = await this.helper.ask('wheel', { pid: this.pid, x: 0.45, y: 0.6, by: Math.round(L.high * (L.began ? 0.55 : 0.5)) });
+    L.began = true;
+    if (r0.error) { this.list = null; return []; }           // another window lies over it
+    await wait(700);
+    const p = [Math.max(0, L.col.x - 0.045), 0.06, 0.26, 0.86];      // only the column with the titles: quicker
+    const r = await this.lookAt(p), t = r.error ? null : songTable(r.lines, L.high, L.col, L.y);
+    if (!t) { this.list = null; return []; }
+    const fresh = t.rows.filter((s, n) => !L.rows.slice(-25).some((o) => sameSong(o, s)) && !t.rows.slice(0, n).some((o) => sameSong(o, s)));
+    L.rows.push(...fresh);
+    if (t.ended || (L.left && L.rows.length >= L.left) || (!fresh.length && ++L.misses > 1) || L.rows.length > 2000) this.list = null;
+    return fresh.map((s) => this.song(s));
+  }
+
+  async open(w, want, file = '', scraps = false) {
     if (this.state === 'finding') return { ok: false, why: 'stopped' };
     this.voice.stopSpeaking(); this.reset(); this.set('finding');
     const fail = (why) => { this.helper.ask('rest'); this.set('off'); return { ok: false, why }; };
@@ -85,6 +183,7 @@ class Reader {
     }
     const page = await this.helper.ask('blocks', { pid: w.pid, editor: obsidian });
     if (page.error) return fail(page.error);
+    if (leftover(page, this.asked || '', page.height || 800)) { page.selected = ''; this.hooks.log('read: a few words left selected, not only those'); }
     const chosen = file ? '' : String(page.selected || '').trim();
     this.high = page.height || 800;
     const shown = /\bPage (\d+) of \d+/i.exec([about.title, ...page.blocks.slice(0, 60).map((b) => b.t)].join(' | '));       // which page of a PDF is on screen
@@ -118,6 +217,7 @@ class Reader {
       return this.settle(want, this.inView(page.blocks));
     }
     if (this.state !== 'finding') return { ok: false, why: 'stopped' };
+    if (page.inside) this.pageTitle = page.inside;          // the words are in a page inside the page: a course, a document
     let got = pick(page, this.pageTitle), loose = false;
     if (page.password && !got.selected && got.blocks.length < 4) return fail('guarded');       // a sign-in page, not an article
     const seenNow = (b) => b.y > -8 && b.y < this.high && b.h > SLIVER;
@@ -126,11 +226,13 @@ class Reader {
       const rest = screenful(page, seenNow);                 // not an article, or you scrolled away from it: read what is in front of you
       if (rest.length) loose = !!(got = { title: '', skipped: [], blocks: rest });
     }
+    // a big window with only a line or two of text: the rest is drawn, so it is better to look at it
+    if (loose && !scraps && w.h > 400 && got.blocks.reduce((n, b) => n + b.text.length, 0) < 200) return fail('few');
     if (!got.blocks.length) return fail('noarticle');
     this.more = !got.selected && !loose && about.web;
     this.title = got.title || this.pageTitle;
     this.add(got.selected ? got.blocks : withPictures(got.blocks, page.images, page.height));
-    this.hooks.log(`read: ${got.blocks.length} blocks picked, ${got.skipped.length} left out, ${page.nodes} looked at`);      // counts only, never the text
+    this.hooks.log(`read: ${got.blocks.length} blocks picked, ${got.skipped.length} left out, ${page.nodes} looked at, ${this.lines.reduce((n, l) => n + l.text.length, 0)} letters, ${w.owner}${got.selected ? ', your selection' : loose ? ', what is in view' : ''}`);      // counts only, never the text
     if (got.selected) return this.settle({ whole: true }, 0);                                 // you already chose the words
     return this.settle(want, this.inView(page.blocks));
   }
@@ -322,7 +424,7 @@ class Reader {
       }
       if (this.seen.has(b.text) && !b.again) continue;
       this.seen.add(b.text);
-      const parts = sentences(b.text);
+      const parts = b.one ? [b.text] : sentences(b.text);
       let c = 0;
       parts.forEach((text, n) => { const at = Math.max(c, b.text.indexOf(text.slice(0, 20), c)), spot = (b.spots || []).filter((s) => s.c <= at + 2).pop() || {}; c = at + text.length; this.lines.push({ text, y: spot.y || 0, into: b.text.length ? Math.min(0.99, at / b.text.length) : 0, block: b.i, kind: b.kind, l: b.l || 9, head: b.kind === 'h' ? b.text : '', page: spot.page || b.page || 0, on: this.open_, first: n === 0, rest: n === parts.length - 1 ? REST[b.kind] || 0.4 : 0.05 }); });
     }
@@ -358,6 +460,8 @@ class Reader {
       if (next >= this.lines.length - 4 && this.more && this.open_) { await this.lookForMore(); next = this.next(next); }
       if (!live()) return;
       if (this.scan && next >= this.lines.length - 6) { const b = await this.scanMore(); if (!live()) return; this.add(b); next = this.next(next); if (next >= this.lines.length && this.scan) continue; }
+      if (this.list && !this.job && next >= this.lines.length - 8) this.job = this.moreSongs();       // looked up while she reads on
+      if (this.job && next >= this.lines.length - 1) { const j = this.job, b = await j; if (!live()) return; this.job = null; const n = this.lines.length; this.add(b); for (const l of this.lines.slice(n)) l.still = true; next = this.next(next); if (next >= this.lines.length && this.list) continue; }
       if (next >= this.lines.length) {                       // the last one is on its way; started() finishes up
         if (!this.told) { await this.spoken(live); if (live()) this.done(); }       // a picture without words came last
         return;
@@ -373,7 +477,7 @@ class Reader {
       samples.set(m.samples);
       const then = this.next(next + 1);
       this.sent.push(next); this.long.set(next, samples.length / m.rate * 1000);
-      this.told = then >= this.lines.length && !(this.more && this.open_) && !this.scan;
+      this.told = then >= this.lines.length && !(this.more && this.open_) && !this.scan && !this.list && !this.job;
       this.voice.send('voice-chunk', { epoch, samples, rate: m.rate, last: this.told, n: next });
       next = then;
     }
@@ -534,4 +638,4 @@ class Reader {
   followAgain() { this.follow = true; this.hold = 0; this.lastY = null; if (this.state === 'reading') this.scroll(this.at); }
 }
 
-module.exports = { Reader };
+module.exports = { Reader, leftover };

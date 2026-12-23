@@ -1,5 +1,91 @@
 # Development log
 
+## 2026-12-23, version 1.32.1
+
+**Done**
+- The logbook's lettering is the real Special Elite (`src/renderer/fonts`, Apache 2.0), downloaded from Google Fonts with Rachel's OK.
+
+## 2026-12-23, version 1.32.0
+
+**Done**
+- Rachel's pick is in the logbook: cover C13, pages P15 in the colours of style 22, lettering F10, scenes S2, pins T6, animals 60 (paper lanterns).
+  On the desktop the animals stay the realistic ones (style 1, Fjord at dusk). All of it is one line of constants in `logbook.js`.
+- Her echo, rings and bubbles are drawn as lines from a sea chart (style 12): fine cream over navy ink, so they show on light and dark desktops (`echo.js`, `fx.js`).
+- `fish.js` and `styles.js` moved to `src/renderer`, shared by the app and the gallery. Wide lettering is set smaller on a cover, so the title keeps to its place.
+
+## 2026-12-23, version 1.31.0
+
+**Done**
+- Treasures are enamel pins (`pins.js`): seven finds from the sea, five legends seen, six milestones. Places not earned yet are outlines. Worked out in
+  `logbook.js` (`pins()`) from counts that were already kept, so nothing new is stored. Later finds of the same shell come in silver, gold, opal and black metal.
+- The logbook has a page with a large picture for each legend, a page of finds and a page of pins. Pictures are drawn ahead, so turning a page does not hitch.
+- Kelp, pebbles and ice she really swims with are drawn by `scenes.js`, the same code as the paintings. Kelp now lies along her and hangs down her sides.
+- Gallery: 20 covers, 18 insides, 17 letterings, 10 scene looks (`tools/paint-scenes.js` paints them into `design/gallery/scenes`), 12 pin looks, and back and
+  next buttons instead of drop-downs, with ten ready-made sets.
+- Cover C13, pages P11, pins T1 and scenes S1 stand in until Rachel picks (constants in `logbook.js`; the scenes are copied to `src/renderer/pictures`).
+
+**Good to know**
+- No lettering is bundled yet: the app uses the Mac's own Noteworthy, sized to match. The gallery shows the real fonts.
+
+## 2026-12-23, version 1.30.0
+
+**Done**
+- She shows when she cannot hear you, says why she read so little, hides when an app fills the screen, notices windows opening and your pointer.
+- Prey comes by while you work, by season, hunted as Norwegian orcas hunt (`life.js`, `prey.js`, `carousel` and `sealhunt` in `actions.js`). What she
+  catches hangs from her mouth, swings as she swims and goes down head first (`meal.js`).
+- Five legendary moves, each recorded in wild orcas (`legends.js`). Sources, and what is only play: `docs/REAL-ORCAS.md`. The menu keeps the two apart.
+- Her logbook is a book with pages that bend as you turn them (`book.js`). The same file draws the design gallery (`design/gallery`), so a
+  pick there is two constants in `logbook.js`. Cover C1 and pages P2 stand in until Rachel picks.
+- Every action moves with momentum: her place, her turn and her body gather and lose speed instead of starting and stopping at once (`flow`, `carry`,
+  `turnBody` in `app.js`). Largest change of speed in one frame, average over twelve actions: place 169 to 55 px/s, turn 3.4 to 0.8 rad/s, body 5.1 to 0.6.
+- Full frame rate until she has finished turning; before, it dropped to half as soon as she came to rest.
+- `npm test`: the tests are in the project now.
+
+**Good to know**
+- Page turns ignore the Mac's Reduce motion on purpose: they move only when the reader turns them.
+
+## 2026-12-22, version 1.29.0
+
+**Done**
+- She learns how you say her name, by its sound (`voice/name-sound.js`): menu, Teach her how you say Orca, or "Orca, learn my voice". Five times, once. The speech
+  models do not know the name and write a short "Orca" as "okay", "orga" or "aka": only 39 of 156 ways of saying it were recognised. Kept in
+  `name-sound.json`: numbers about the sound of that one word, never a recording.
+- Without that, "Aka, can you read this" and other near-names count when a clear request follows, and soft speech is made louder before it is written down.
+- Tested with computer voices that taught her first: 21 of 21 calls, down to a twentieth of normal loudness, no false calls in ordinary talk.
+
+## 2026-12-22, version 1.28.2
+
+**Fixed**
+- "Orca", a short pause, "stop reading": she paused, then took it that nothing was meant for her and read on. After her name, or what may be it, she now
+  listens for 4 more seconds without a break (`asr-worker.js`), and what is meant for her is decided in one place (`voice/meant.js`): a misheard
+  name in front ("Okay. Stop reading.") is taken off, and a short sentence with "stop" in it stops her. Computer voices with pauses of 0.3, 1.2 and
+  2.5 seconds: the old version lost some of them.
+- Side effect: "okay" said to someone else while she reads can pause her for about 4 seconds.
+
+## 2026-12-22, version 1.28.1
+
+**Fixed**
+- She read only the title of a course page (Cisco NetAcad): the lesson is a page inside the page, which was always skipped as an advert. Now such
+  a page is read when it fills at least a third of the window and holds more words than what is around it (`innerPage` in `orca-read.swift`). A big window
+  with under 200 letters of text is looked at instead.
+- Her voice was soft: her own sound from the speakers counted as you starting to speak, and turned her down to 10% again and again. Now she drops to 45% for
+  1.2 seconds, ever less often when it was not her name, and learns how loud her own sound is. In a simulated echo: soft 8% of the time, was 70%.
+
+## 2026-12-20, version 1.28.0
+
+**Done**
+- She looks over every window you can see, on all screens, and reads the one your words are about (`read/screen.js`). Before, anything with
+  "read" in it meant the window in front, so a question about a Spotify playlist read a chat. No part is guessed: when nothing
+  on the screens fits, she says so.
+- Spotify gives no text at all, so she looks at its window (on this Mac, in memory, never saved) and reads the open playlist from its first song,
+  scrolling along and looking ahead while she reads. "What playlists do I have", "what song is this", "what is on my screen".
+  Scrolling there needs a wheel event, which takes the pointer along for a moment; it is put back (`wheel` in `orca-read.swift`).
+- Stopping her on the first call: when you start to speak over her, her own voice drops at once so yours comes through, and the ways
+  "Orca" is misheard then ("okay stop", "or could") count. An unclear call only makes her pause; she carries on if you ask nothing.
+
+**Limits:** songs are read from a picture, so a name is now and then misspelled, and long titles that Spotify cuts off stay cut off. She does
+not open playlists herself.
+
 ## 2026-12-20, version 1.27.0
 
 **Done**

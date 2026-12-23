@@ -28,6 +28,7 @@ const MOODS = {
   sulk:    { hue: 232, rate: 0.6, reach: 0.6, glow: 0.5, pearl: 0.2, fall: 0.5 }
 };
 
+const CREAM = [46, 57, 91], NAVY = [203, 55, 24];      // paper and ink of design 12, Sea chart
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEcho(root, opts = {}) {
@@ -132,13 +133,10 @@ export function createEcho(root, opts = {}) {
     const env = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.1)), 1.1) * (1 - u * 0.15);
     const gl = mood.glow;
     const fr = r / 300;
-    // each ribbon is laid down as soft layers: a wide faint bloom, a mid glow, a thin bright core
-    const soft = [[14, 0.10], [7, 0.20], [2.2, 0.55]];
+    // drawn like depth lines on a sea chart: a fine cream line with navy ink under it, and a fainter one beside it. The mood sets how strong
     for (const arc of ring.arcs) {
-      ribbon(ring, arc, k, r, u, 0, 0, soft, [mood.hue, 95, 64], 0.55 * env * gl * arc.alpha);
-      ribbon(ring, arc, k, r, u, 0, 0, [[3, 0.7]], [mood.hue + 14, 80, 92], 0.6 * env * gl * arc.alpha);
-      // a pearl fringe, nudged aside, like light bending in water
-      ribbon(ring, arc, k, r, u, 2.4 * fr, -1.6 * fr, [[5, 0.35], [1.6, 0.6]], [mood.warm ? 38 : 285, 70, 88], 0.4 * env * mood.pearl);
+      const a = Math.min(1, env * gl * (0.45 + 0.55 * arc.alpha));
+      for (const [out, f] of [[0, 1], [7 + 5 * fr, 0.6]]) { ribbon(ring, arc, k, r + out, u, 0, 0, [[4.2, 0.55]], NAVY, a * f); ribbon(ring, arc, k, r + out, u, 0, 0, [[1.5, 1]], CREAM, a * f); }
     }
     if (Math.random() < 0.05 + 0.04 * mood.rate) spawnMote(ring);
   }
@@ -165,10 +163,7 @@ export function createEcho(root, opts = {}) {
       m.x += m.vx * dt; m.y += m.vy * dt;
       const tw = 0.55 + 0.45 * Math.sin(clock * 3 + m.tw);
       const a = Math.sin(Math.PI * u) * tw * mood.glow;
-      ctx.fillStyle = hsl(mood.hue + 10, 90, 92, (0.85 * a).toFixed(3));
-      ctx.beginPath(); ctx.arc(m.x, m.y, m.size * 1.2, 0, TAU); ctx.fill();
-      ctx.fillStyle = hsl(mood.hue, 95, 70, (0.22 * a).toFixed(3));
-      ctx.beginPath(); ctx.arc(m.x, m.y, m.size * 4, 0, TAU); ctx.fill();
+      for (const [w, c, f] of [[2.6, NAVY, 0.5], [1, CREAM, 0.95]]) { ctx.lineWidth = w; ctx.strokeStyle = hsl(...c, (f * a).toFixed(3)); ctx.beginPath(); ctx.arc(m.x, m.y, m.size * 2.2, 0, TAU); ctx.stroke(); }
     }
   }
 
@@ -180,6 +175,7 @@ export function createEcho(root, opts = {}) {
     ctx.translate(FIELD_W / 2, FIELD_H / 2);
     ctx.globalCompositeOperation = 'lighter';
     drawCaustics();
+    ctx.globalCompositeOperation = 'source-over';
     rings.forEach(drawRing);
     drawMotes(dt);
     ctx.restore();
