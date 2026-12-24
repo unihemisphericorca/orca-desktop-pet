@@ -1,5 +1,19 @@
 # Development log
 
+## 2026-12-24, version 1.33.0
+
+**Done**
+- Tables are read as tables (`src/main/read/table.js`): the columns first, then each row with its column names. Before, tables on web pages were left out and
+  tables in PDFs were read straight across as one long sentence.
+- Web pages: the helper reports every row with its cells, their columns, merged cells and headings (kind `tr`). Tables only used for layout are read as ordinary text.
+- PDFs: lines are cut at wide gaps (`bits`) and `grids()` finds the columns. Rows with much wrapped writing are read down each column. Word files go through
+  textutil's HTML, which keeps tables. Pictures: the strip with a table is looked at a second time, twice as large, because whole columns were missed.
+- "Read the table", "read the second table", "skip the table".
+
+**Good to know**
+- `value()` writes signs and money out in words for both voices. The spoken row differs from the words on screen, so `find` on a line holds the cells for following along.
+- Crowded PDF tables without clear headings (example: Table 3 of "Attention is all you need") are still read as values without column names.
+
 ## 2026-12-23, version 1.32.1
 
 **Done**

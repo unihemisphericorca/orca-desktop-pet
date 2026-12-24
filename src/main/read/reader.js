@@ -4,6 +4,7 @@ const { pick, sentences, withPictures } = require('./pick');
 const { paragraphs, worth, prose, asPdf, looksLike } = require('./picture');
 const { decide, answer, fit, tokens } = require('./where');
 const { visible, about: aboutWhat, score, songTable, library, sameSong } = require('./screen');
+const { prepare, expand, blocksOf, grids } = require('./table');
 const { readNote } = require('./note');
 const { isChat, pickChat } = require('./chat');
 const { isPdf, isDoc, isPrivate, docBlocks, paper, findFile } = require('./file');
@@ -18,14 +19,31 @@ const PRIVATE = /\b(?:private browsing|incognito|inprivate|private window|new pr
 const REST = { h: 0.55, p: 0.4, li: 0.25 };                  // quiet after a block, in seconds
 const SLIVER = 5;                    // words outside the visible part are reported as a strip 0 or 1 high at its edge
 const HOLD = 7000;                   // you scrolled: she leaves the page alone this long, then follows again
+const spoken = (b) => b.parts || (b.one ? [b.text] : sentences(b.text));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // a page that is no article (a dashboard, a list, a message): the words from the first one you can see, without menus
 function screenful(page, seen) {
-  const body = page.blocks.map((b, i) => ({ ...b, i })).filter((b) => !b.z.some((z) => ['nav', 'aside', 'dialog', 'footer', 'header'].includes(z)) && /\p{L}{2,}/u.test(b.t));
+  const body = page.blocks.map((b, i) => ({ ...b, i })).filter((b) => !b.z.some((z) => ['nav', 'aside', 'dialog', 'footer', 'header'].includes(z)) && (b.k === 'tr' || /\p{L}{2,}/u.test(b.t)));
   const a = body.findIndex((b) => seen(b));
   const near = body.filter((b) => seen(b)).reduce((n, b) => n + b.t.length, 0);
-  return a < 0 || near < 60 ? [] : body.slice(a, a + 400).filter((b) => b.t.length > 12 || b.k === 'h').map((b) => ({ i: b.i, kind: b.k, l: b.l, text: b.t }));
+  return a < 0 || near < 60 ? [] : body.slice(a, a + 400).filter((b) => b.t.length > 12 || b.k === 'h' || b.k === 'tr').map((b) => ({ i: b.i, kind: b.k, l: b.l, text: b.t, row: b.row }));
+}
+
+// the words of a picture: tables row by row, and what stands above and below them as paragraphs.
+// whole: it is a look at a whole window, so buttons and labels are left out
+function inPicture(lines, whole = false) {
+  const say = (part) => (whole ? prose(paragraphs(part)) : paragraphs(part)).map((text) => ({ i: -1, kind: 'p', text }));
+  const found = grids(lines), out = [];
+  let from = -1;
+  for (const g of found) {
+    const rows = g.down ? g.down.map((text) => ({ i: -1, kind: 'p', text })) : blocksOf(g.rows, '', undefined, 'nothing seen');
+    if (!rows) continue;
+    const mine = new Set(g.items);
+    out.push(...say(lines.filter((l) => l.y >= from && l.y + l.h / 2 < g.top && !mine.has(l))), ...rows);
+    from = g.bottom - 0.002;
+  }
+  return out.length ? [...out, ...say(lines.filter((l) => l.y >= from))] : say(lines);
 }
 
 // A few selected words left over from a double click are not a request to read only those. They count when you say so,
@@ -183,6 +201,7 @@ class Reader {
     }
     const page = await this.helper.ask('blocks', { pid: w.pid, editor: obsidian });
     if (page.error) return fail(page.error);
+    prepare(page);
     if (leftover(page, this.asked || '', page.height || 800)) { page.selected = ''; this.hooks.log('read: a few words left selected, not only those'); }
     const chosen = file ? '' : String(page.selected || '').trim();
     this.high = page.height || 800;
@@ -307,14 +326,14 @@ class Reader {
     const r = await this.helper.ask('picture', { pid: w.pid, ask: !!want, describe: !!want, ...(best ? { pic: best.pic, scroll: best.h < 900, part: true } : {}) }, 40000);
     if (this.state !== 'finding') return { ok: false, why: 'stopped' };
     if (r.error) return fail(r.error === 'noshot' ? 'noshot' : 'noarticle');
-    const all = paragraphs(r.lines), list = best ? all : prose(all);
+    const list = inPicture(r.lines, !best);
     this.hooks.log(`read: picture, ${r.lines.length} lines of words`);       // a count only
     const looks = best ? looksLike(best.alt, r.looks) : '';
-    if (!worth(list)) return want && looks ? (fail(''), { ok: true, says: `${looks.replace(/[.\s]+$/, '')}. I see no words in it.` }) : fail(want ? 'nowords' : 'noarticle');
+    if (!worth(list.map((b) => b.text))) return want && looks ? (fail(''), { ok: true, says: `${looks.replace(/[.\s]+$/, '')}. I see no words in it.` }) : fail(want ? 'nowords' : 'noarticle');
     this.title = ''; this.more = false; this.looked = true;
-    this.add([...(want && want.what && looks ? [{ i: -1, kind: 'p', text: looks.replace(/[.\s]+$/, '') + '.' }, { i: -1, kind: 'p', text: 'It says:' }] : []), ...list.map((text) => ({ i: -1, kind: 'p', text }))]);
+    this.add([...(want && want.what && looks ? [{ i: -1, kind: 'p', text: looks.replace(/[.\s]+$/, '') + '.' }, { i: -1, kind: 'p', text: 'It says:' }] : []), ...list]);
     for (const l of this.lines) l.still = true;
-    return this.settle({ whole: true });
+    return this.settle(want && want.table !== undefined ? want : { whole: true });
   }
 
   // a picture in the middle of what she is reading: its words are read in its place. Already in view: at once, ahead of time.
@@ -332,11 +351,11 @@ class Reader {
     }
     if (!live() || this.lines[n] !== l) return;
     l.on = false; l.done = true;
-    const list = r.error ? [] : paragraphs(r.lines);
-    if (!worth(list)) { this.hooks.log('read: picture passed by', r.error || 'no words'); return; }
+    const list = r.error ? [] : inPicture(r.lines);
+    if (!worth(list.map((b) => b.text))) { this.hooks.log('read: picture passed by', r.error || 'no words'); return; }
     const was = this.lines;
     this.lines = [];
-    this.add([{ i: -1, kind: 'p', text: 'This picture says:', again: true }, ...list.map((text) => ({ i: -1, kind: 'p', text }))]);
+    this.add([{ i: -1, kind: 'p', text: 'This picture says:', again: true }, ...list]);
     const fresh = this.lines.map((x) => ({ ...x, still: true, first: false, on: true }));
     this.lines = [...was.slice(0, n + 1), ...fresh, ...was.slice(n + 1)];
     if (this.partEnd > n) this.partEnd += fresh.length;
@@ -414,7 +433,7 @@ class Reader {
   next(n) { while (n < this.lines.length && this.lines[n].on === false) n++; return n; }       // the next sentence you want
 
   add(blocks) {
-    for (const b of blocks) {
+    for (const b of expand(blocks)) {                        // the rows of a table become sentences
       if (b.kind === 'img') {
         const id = `img:${b.file || b.pic}`;
         if (this.seen.has(id)) continue;
@@ -424,9 +443,9 @@ class Reader {
       }
       if (this.seen.has(b.text) && !b.again) continue;
       this.seen.add(b.text);
-      const parts = b.one ? [b.text] : sentences(b.text);
+      const parts = spoken(b);
       let c = 0;
-      parts.forEach((text, n) => { const at = Math.max(c, b.text.indexOf(text.slice(0, 20), c)), spot = (b.spots || []).filter((s) => s.c <= at + 2).pop() || {}; c = at + text.length; this.lines.push({ text, y: spot.y || 0, into: b.text.length ? Math.min(0.99, at / b.text.length) : 0, block: b.i, kind: b.kind, l: b.l || 9, head: b.kind === 'h' ? b.text : '', page: spot.page || b.page || 0, on: this.open_, first: n === 0, rest: n === parts.length - 1 ? REST[b.kind] || 0.4 : 0.05 }); });
+      parts.forEach((text, n) => { const at = Math.max(c, b.text.indexOf(text.slice(0, 20), c)), spot = (b.spots || []).filter((s) => s.c <= at + 2).pop() || {}; c = at + text.length; this.lines.push({ text, y: spot.y || 0, into: b.text.length ? Math.min(0.99, at / b.text.length) : 0, block: b.i, kind: b.kind, l: b.l || 9, head: b.kind === 'h' ? b.text : '', page: spot.page || b.page || 0, table: b.table || 0, find: b.find || '', on: this.open_, first: n === 0, rest: n === parts.length - 1 ? REST[b.kind] || 0.4 : 0.05 }); });
     }
   }
 
@@ -511,7 +530,7 @@ class Reader {
     let cursor = 0, found = 0;
     for (const l of this.lines) {
       if (l.still) continue;
-      const k = key(l.text);
+      const k = key(l.find || l.text);                       // a row is said with its column names; on screen it is only the cells
       l.block = -1;
       if (k.length < 3) continue;
       const bit = k.slice(0, 28), tail = k.length > 60 ? k.slice(30, 54) : '';
@@ -591,14 +610,15 @@ class Reader {
     if (page.error) return;
     const about = await this.helper.ask('window', { pid: this.pid });
     if (about.error || about.url !== this.url) { this.lost = true; return; }                  // you went to another page
-    const got = pick({ ...page, selected: '' }, this.pageTitle);
+    const got = pick({ ...prepare(page), selected: '' }, this.pageTitle);
+    got.blocks = expand(got.blocks);
     if (!got.blocks.length || got.title !== this.title) return;
-    const place = new Map(got.blocks.map((b) => [b.text, b.i]));
+    const place = new Map(got.blocks.map((b) => [b.text, b]));
     const old = this.lines.length;
     for (const l of this.lines) l.block = -1;                // the numbers belong to the old look; match them up again below
     let cursor = 0;
-    for (const [text, i] of place) {
-      const parts = sentences(text);
+    for (const [, b] of place) {
+      const parts = spoken(b), i = b.i;
       const s = this.lines.findIndex((l, n) => n >= cursor && l.first && l.text === parts[0]);
       if (s >= 0) { for (let n = s; n < s + parts.length && n < old; n++) this.lines[n].block = i; cursor = s; }
     }
@@ -623,6 +643,7 @@ class Reader {
   skip(by = 'paragraph') {
     if (!this.active) return;
     let n = this.at + 1;
+    if (by === 'table') { const t = this.lines[this.at] && this.lines[this.at].table; if (t) while (n < this.lines.length && this.lines[n].table === t) n++; }
     while (n < this.lines.length && !(this.lines[n].on !== false && this.lines[n].first && (by !== 'section' || this.lines[n].kind === 'h'))) n++;
     this.jump(n);
   }
@@ -638,4 +659,4 @@ class Reader {
   followAgain() { this.follow = true; this.hold = 0; this.lastY = null; if (this.state === 'reading') this.scroll(this.at); }
 }
 
-module.exports = { Reader, leftover };
+module.exports = { Reader, leftover, inPicture };

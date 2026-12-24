@@ -31,6 +31,10 @@ function openNote(title, config = CONFIG) {
   return /\.pdf$/i.test(file) ? { file, name, pdf: file } : { file, name, vault: path.resolve(vault) };
 }
 
+const { blocksOf } = require('./table');
+const RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;                        // the line under a table's headings
+const cells = (s) => s.trim().replace(/^\||\|$/g, '').replace(/\\\|/g, '¦').split('|').map((c) => c.replace(/¦/g, '|').replace(/<br\s*\/?>/gi, ', ').trim());
+
 const inline = (s) => s
   .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, '')                                    // pictures and embeds
   .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, (_m, t) => t.split('/').pop().replace(/#\^?/g, ' '))
@@ -47,16 +51,21 @@ function noteBlocks(md, name, picture = null) {
   let para = [], fence = null;
   const push = (kind, text, l = 0) => { const t = inline(text); if (/[\p{L}\p{N}]/u.test(t)) out.push({ i: -1, kind, l, text: t }); };
   const flush = () => { if (para.length) push('p', para.join(' ')); para = []; };
-  for (const raw of lines) {
+  const bare = (l) => String(l || '').replace(/^\s*(?:>\s?)+/, '');
+  for (let n = 0; n < lines.length; n++) {
+    const raw = lines[n];
     const f = /^\s*(```+|~~~+)/.exec(raw);
     if (fence) { if (f && f[1].startsWith(fence)) fence = null; continue; }                  // code is not read
     if (f) { flush(); fence = f[1]; continue; }
     const s = raw.replace(/^\s*(?:>\s?)+/, '').replace(/^\[![\w-]+\][+-]?\s*/, '');
     if (picture) for (const m of s.matchAll(/!\[\[([^\]|#]+)[^\]]*\]\]|!\[[^\]]*\]\(<?([^)>]+)>?\)/g)) { const f = picture((m[1] || m[2]).trim()); if (f) { flush(); out.push({ i: -1, kind: 'img', l: 0, text: '', file: f, alt: '' }); } }
     if (!s.trim() || /^\s*([-*_]\s*){3,}$/.test(s)) { flush(); continue; }
-    if (/^\s*\|.*\|\s*$/.test(s)) {                                                         // a table row, cell by cell
+    if (s.includes('|') && bare(lines[n + 1]).includes('|') && RULE.test(bare(lines[n + 1])) && !RULE.test(s)) {       // a table: headings, a line, then the rows
       flush();
-      if (!/^[\s|:-]+$/.test(s)) push('li', s.trim().slice(1, -1).replace(/\\\|/g, '¦').split('|').map((c) => c.replace('¦', '|').trim()).filter(Boolean).join(', ') + '.');
+      const rows = [cells(s).map((t) => ({ t: inline(t), h: 1 }))];
+      for (n += 2; n < lines.length && bare(lines[n]).includes('|') && bare(lines[n]).trim(); n++) rows.push(cells(bare(lines[n])).slice(0, rows[0].length).map((t) => ({ t: inline(t) })));
+      n--;
+      out.push(...(blocksOf(rows) || rows.map((r) => ({ i: -1, kind: 'li', l: 0, text: r.map((x) => x.t).filter(Boolean).join(', ') })).filter((b) => b.text)));
       continue;
     }
     const h = /^(#{1,6})\s+(.*?)\s*#*$/.exec(s);

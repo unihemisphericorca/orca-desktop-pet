@@ -4,7 +4,7 @@ const { wanted } = require('./where');
 const { placeOf, songsCommand } = require('./screen');
 const clean = (t) => String(t).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\b(?:hey|okay|ok|please|orca|orka|hawker|hawka|oh|ah|hi|um+|uh+|so|now|just|can you|could you|will you|would you|for me|thanks|thank you)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
-const THING = '(?:articles?|page|pages|story|post|blog|news|paper|screen|document|chapter|book|website|text|paragraph|this|that|it|selection|tab|notes?|obsidian)';
+const THING = '(?:articles?|page|pages|story|post|blog|news|paper|screen|document|chapter|book|website|text|paragraph|this|that|it|tables?|selection|tab|notes?|obsidian)';
 // where the words are, when you say so. must: if it is not open, say that instead of reading something else
 function sourceOf(text) {
   const t = String(text).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -63,7 +63,7 @@ function readCommand(text, active) {
     if (/^(?:stop|quit|end|cancel|finish)(?: the)? (?:reading|it|this|article)\b|^(?:that's |that is )?enough\b|^(?:quit|cancel|close it|never mind|nevermind)$|^stop$/.test(t)) return { act: 'stop' };
     if (/^(?:pause|paws|pose|cause|coals|wait|hold on|hold|hang on|one (?:second|sec|moment)|shush|quiet)(?: (?:reading|reding|it|there|a (?:second|sec|moment|minute)))*$/.test(t)) return { act: 'pause' };
     if (/^(?:continue|resume|carry on|go on|go ahead|keep (?:going|reading)|unpause|play|start again|where were we)(?: (?:reading|it|from there|the article|with it))*$/.test(t)) return { act: 'resume' };
-    if (/\b(?:skip|next)\b/.test(t)) return { act: 'skip', by: /\b(?:section|chapter|heading|part)\b/.test(t) ? 'section' : 'paragraph' };
+    if (/\b(?:skip|next)\b/.test(t)) return { act: 'skip', by: /\btable\b/.test(t) ? 'table' : /\b(?:section|chapter|heading|part)\b/.test(t) ? 'section' : 'paragraph' };
     if (/^(?:go )?back\b|\b(?:previous|repeat|rewind|say (?:that|it) again|read (?:that|it) again|again)\b/.test(t)) return { act: 'back' };
     if (/\b(?:slower|slow down|too fast)\b/.test(t)) return { act: 'speed', by: -1 };
     if (/\b(?:faster|speed up|quicker|too slow)\b/.test(t)) return { act: 'speed', by: 1 };

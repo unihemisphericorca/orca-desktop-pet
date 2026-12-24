@@ -52,6 +52,12 @@ Menu, **Teach her how you say Orca**: say "Orca" five times in your normal voice
 
 She looks over every window you can see, on all your screens, and reads the one your words are about: "Orca, what songs do I have in my playlist?" reads the playlist open in Spotify, scrolling along, even when you are typing somewhere else. "Can you read this?" still means the window in front. "What's on my screen?" names what she sees. Spotify gives apps no text, so she looks at its window to read it, on this Mac only, and keeps nothing.
 
+### Tables
+
+She reads a table the way you would explain it to someone who cannot see it: first how many rows and what the columns are called, then row by row, every value with the name of its column. "Durian. Price: 2 thousand 10 dollars. In stock: no." Ticks, crosses, minus signs, money and empty cells are said, not skipped. Merged cells and headings of two lines count where they belong. It works on web pages, Obsidian notes, PDFs, Word files and tables in a picture. Say **"Orca, read the table"**, **"read the second table"**, or **"skip the table"** while she reads.
+
+In a PDF or a picture there are only words at places, so she works out the columns from how they line up. If she cannot be sure of the headings she reads the values without them, and in a picture an empty cell is "nothing seen".
+
 ## Letting her look at your screen
 
 Only when you ask. Press **Control + Option + L** to show her the window you were just using, or use the menu (**Settings**, **Mind and memory**).

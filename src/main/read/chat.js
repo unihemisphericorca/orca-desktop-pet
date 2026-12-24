@@ -29,7 +29,7 @@ function rows(page) {
 // looking: the answer that fills most of the screen. If none is in view, the newest.
 function pickChat(page, { back = 0, all = false, looking = false } = {}) {
   const r = rows(page);
-  const give = (list) => list.flatMap((x) => x.blocks).map((b) => ({ i: b.i, kind: b.k, l: b.l, text: b.t }));
+  const give = (list) => list.flatMap((x) => x.blocks).map((b) => ({ i: b.i, kind: b.k, l: b.l, text: b.t, row: b.row }));
   if (all) return give(r);
   if (looking) {
     const high = page.height || 0;
