@@ -4,7 +4,7 @@
 //
 // What it can do, on purpose, is very little:
 //   window   title, address, whether the page has a password field
-//   blocks   the headings and paragraphs of that window, with where they sit (menu, sidebar, article...)
+//   blocks   the headings, paragraphs and table rows of that window, with where they sit (menu, sidebar, article...)
 //   pdf      the lines of a PDF file, with their place and type size
 //   show     scroll one block it already reported into view
 //   sheet    the pages of a PDF that is open in Preview: where they sit in the window now
@@ -22,6 +22,7 @@ import Vision
 struct Block {
   var kind: String, level: Int, text: String, links: Int, zones: [String], path: [Int], names: String
   var el: AXUIElement, range: CFRange?
+  var cells: [[String: Any]]? = nil, table = 0, caption = ""       // one row of a table (kind "tr"): its cells with their columns
 }
 var kept: [(el: AXUIElement, range: CFRange?)] = []
 var pics: [AXUIElement] = []           // pictures seen so far; a number stays with its picture until 'rest'
@@ -104,17 +105,52 @@ func browserPdf(_ page: AXUIElement) -> AXUIElement? {
 }
 
 // ---- words in pictures
-func words(_ image: CGImage, _ describe: Bool = false, quick: Bool = false) -> (lines: [[String: Any]], looks: [String]) {
+typealias Seen = (t: String, box: CGRect, sure: Double)       // box in parts of the picture, from its top left
+func find(_ image: CGImage, _ quick: Bool, _ also: [VNRequest] = [], _ least: Float = 0.4) -> [Seen] {
   let req = VNRecognizeTextRequest()
   req.recognitionLevel = .accurate; req.usesLanguageCorrection = !quick
   if #available(macOS 13.0, *), !quick { req.automaticallyDetectsLanguage = true }
-  let kind = VNClassifyImageRequest()
-  try? VNImageRequestHandler(cgImage: image, options: [:]).perform(describe ? [req, kind] : [req])
-  let lines = (req.results ?? []).compactMap { o -> [String: Any]? in
-    guard let c = o.topCandidates(1).first, c.confidence >= 0.4 else { return nil }
+  try? VNImageRequestHandler(cgImage: image, options: [:]).perform([req] + also)
+  return (req.results ?? []).compactMap { o in
+    guard let c = o.topCandidates(1).first, c.confidence >= least else { return nil }
     let b = o.boundingBox
-    return ["t": c.string, "x": Double(b.minX), "y": Double(1 - b.maxY), "w": Double(b.width), "h": Double(b.height), "c": Double(c.confidence)]
+    return (c.string, CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height), Double(c.confidence))
   }
+}
+// short words standing side by side are probably a table, and in a table whole columns are easily missed:
+// that strip of the picture is looked at once more, larger
+func closer(_ image: CGImage, _ first: [Seen]) -> [Seen] {
+  let short = first.filter { $0.box.width < 0.35 && $0.t.split(separator: " ").count < 7 }
+  let paired = short.filter { a in short.contains { b in a.box != b.box && abs(a.box.midY - b.box.midY) < 0.5 * min(a.box.height, b.box.height) } }
+  guard paired.count >= 5 else { return first }
+  let high = paired.map { $0.box.height }.sorted()[paired.count / 2]
+  var strips: [(CGFloat, CGFloat)] = []
+  for b in paired.map({ $0.box }).sorted(by: { $0.minY < $1.minY }) {
+    if let l = strips.last, b.minY - l.1 < high * 3 { strips[strips.count - 1].1 = max(l.1, b.maxY) } else { strips.append((b.minY, b.maxY)) }
+  }
+  var out = first
+  for s in strips.sorted(by: { $0.1 - $0.0 > $1.1 - $1.0 }).prefix(3) where s.1 - s.0 > high * 2.5 {
+    let w = CGFloat(image.width), h = CGFloat(image.height), near = paired.filter { $0.box.midY >= s.0 && $0.box.midY <= s.1 }
+    let left = max(0, near.map { $0.box.minX }.min()! - 0.2), right = min(1, near.map { $0.box.maxX }.max()! + 0.2)
+    let part = CGRect(x: left * w, y: max(0, s.0 - high * 2.5) * h, width: (right - left) * w, height: (min(1, s.1 + high * 2.5) - max(0, s.0 - high * 2.5)) * h).integral
+    let k = max(1, min(2, 3600 / part.width, 3600 / part.height))
+    guard let cut = image.cropping(to: part), let c = CGContext(data: nil, width: Int(CGFloat(cut.width) * k), height: Int(CGFloat(cut.height) * k), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+    c.interpolationQuality = .high
+    c.draw(cut, in: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+    guard let large = c.makeImage() else { continue }
+    let again = find(large, false, [], 0.3).map { s -> Seen in (s.t, CGRect(x: (part.minX + s.box.minX * part.width) / w, y: (part.minY + s.box.minY * part.height) / h, width: s.box.width * part.width / w, height: s.box.height * part.height / h), s.sure) }
+    // the first look keeps what the strip cut through or did not find
+    func same(_ a: CGRect, _ b: CGRect) -> Bool { let o = a.intersection(b); return !o.isNull && o.width * o.height > 0.3 * min(a.width * a.height, b.width * b.height) }
+    // words cut by the edge of the strip are read wrong: only what lies well inside it counts
+    let inside = again.filter { $0.box.midY > s.0 - high * 1.7 && $0.box.midY < s.1 + high * 1.7 && ($0.box.minX > left + 0.004 || left == 0) && ($0.box.maxX < right - 0.004 || right == 1) }
+    let whole = inside.filter { a in !first.contains { same($0.box, a.box) && $0.box.width > a.box.width * 1.15 && $0.t.count > a.t.count && $0.t.hasSuffix(a.t) || same($0.box, a.box) && $0.t.count > a.t.count + 8 } }
+    out = out.filter { a in !whole.contains { same($0.box, a.box) } } + whole
+  }
+  return out
+}
+func words(_ image: CGImage, _ describe: Bool = false, quick: Bool = false) -> (lines: [[String: Any]], looks: [String]) {
+  let kind = VNClassifyImageRequest(), first = find(image, quick, describe ? [kind] : [])
+  let lines = (quick ? first : closer(image, first)).map { s -> [String: Any] in ["t": s.t, "x": Double(s.box.minX), "y": Double(s.box.minY), "w": Double(s.box.width), "h": Double(s.box.height), "c": s.sure] }
   let looks = describe ? (kind.results ?? []).filter { $0.hasMinimumPrecision(0.8, forRecall: 0.3) && $0.confidence > 0.35 }.prefix(6).map { $0.identifier } : []
   return (lines, Array(looks))
 }
@@ -136,6 +172,24 @@ func shot(_ pid: pid_t, _ window: CGRect, _ box: CGRect, _ scale: CGFloat = 9) -
     out = all.cropping(to: CGRect(x: (box.minX - w.frame.minX) * k, y: (box.minY - w.frame.minY) * k, width: box.width * k, height: box.height * k))
   }
   return done.wait(timeout: .now() + 12) == .success ? out : nil
+}
+
+// one line of a PDF, cut where a wide gap stands between the words: the cells of a table row share a line
+let WORD = try! NSRegularExpression(pattern: "\\S+")
+func figure(_ t: String) -> Bool { t.count < 10 && t.contains { $0.isNumber } && t.filter { $0.isLetter }.count < 3 }      // two numbers side by side are seldom one
+func pieces(_ s: PDFSelection, _ page: PDFPage, _ all: NSString, _ size: Double) -> [(t: String, x: Double, w: Double)] {
+  var out: [(t: String, x: Double, w: Double)] = [], end = -1.0
+  for n in 0..<s.numberOfTextRanges(on: page) {
+    let r = s.range(at: n, on: page)
+    guard r.location != NSNotFound, NSMaxRange(r) <= all.length, r.length < 2000 else { return [] }
+    for m in WORD.matches(in: all as String, range: r) {          // where a word is; the places of single letters are not reliable
+      guard let b = page.selection(for: m.range)?.bounds(for: page), b.width > 0 else { continue }
+      let t = all.substring(with: m.range), a = Double(b.minX), z = Double(b.maxX)
+      if let l = out.last, a - end < size * (figure(t) && figure(String(l.t.split(separator: " ").last ?? "")) ? 0.45 : 0.75), a > l.x - 1 { out[out.count - 1] = (l.t + " " + t, l.x, z - l.x) } else { out.append((t, a, z - a)) }
+      end = z
+    }
+  }
+  return out
 }
 
 func mainWindow(_ pid: pid_t) -> AXUIElement? {
@@ -183,7 +237,7 @@ func rest() {                       // leave the browser as it was
 }
 
 let SKIP: Set<String> = ["AXButton", "AXMenuButton", "AXMenu", "AXMenuBar", "AXMenuItem", "AXToolbar", "AXTextField", "AXComboBox", "AXPopUpButton", "AXCheckBox",
-  "AXRadioButton", "AXRadioGroup", "AXSlider", "AXIncrementor", "AXTabGroup", "AXScrollBar", "AXProgressIndicator", "AXVideo", "AXAudio", "AXTable", "AXImage", "AXSplitter", "AXWindow", "AXSheet"]
+  "AXRadioButton", "AXRadioGroup", "AXSlider", "AXIncrementor", "AXTabGroup", "AXScrollBar", "AXProgressIndicator", "AXVideo", "AXAudio", "AXColumn", "AXImage", "AXSplitter", "AXWindow", "AXSheet"]
 let ZONE = ["AXLandmarkMain": "main", "AXLandmarkNavigation": "nav", "AXLandmarkComplementary": "aside", "AXLandmarkContentInfo": "footer", "AXLandmarkBanner": "header",
   "AXLandmarkSearch": "nav", "AXDocumentArticle": "article", "AXApplicationDialog": "dialog", "AXApplicationAlertDialog": "dialog", "AXApplicationAlert": "dialog", "AXApplicationStatus": "dialog", "AXUserInterfaceTooltip": "dialog"]
 let INLINE: Set<String> = ["AXStrongStyleGroup", "AXEmphasisStyleGroup", "AXCodeStyleGroup", "AXSubscriptStyleGroup", "AXInsertStyleGroup", "AXDeleteStyleGroup", "AXKeyboardInputStyleGroup", "AXVariableStyleGroup", "AXSampleStyleGroup", "AXCiteStyleGroup", "AXTimeGroup", "AXDefinition"]
@@ -202,6 +256,68 @@ final class Walk {
     let t = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     if !t.isEmpty, let f = first { blocks.append(Block(kind: kind, level: level, text: t, links: links, zones: zones, path: path, names: names, el: f, range: range)) }
     text = ""; links = 0; first = nil; range = nil
+  }
+
+  // ---- tables: every row is one block, every cell keeps its column, how many it spans, and whether it is a heading
+  static let CELL: Set<String> = ["AXCell", "AXColumnHeader", "AXRowHeader"]
+  // the words of one cell. deep: it holds a table or headings of its own, so this is page layout and not a table of facts
+  func cellText(_ e: AXUIElement, _ head: Bool, _ depth: Int, _ out: inout String, _ alt: inout String, _ deep: inout Bool) {
+    nodes += 1
+    if depth > 14 || nodes > 25000 || Date() > until { return }
+    let i = info(e)
+    if i.sub == "AXSecureTextField" { password = true; return }
+    switch i.role {
+    case "AXStaticText": out += (i.value as? String) ?? i.title; return
+    case "AXImage": let d = str(e, "AXDescription"); if !d.contains("context menu") { alt += (alt.isEmpty ? "" : ", ") + (d.isEmpty ? i.title : d) }; return
+    case "AXCheckBox": alt += (i.value as? NSNumber)?.intValue == 1 ? "yes" : "no"; return
+    case "AXButton", "AXMenuButton", "AXPopUpButton": if head { out += i.title.isEmpty ? str(e, "AXDescription") : i.title }; return       // a heading you can click to sort
+    case "AXTable", "AXHeading": deep = true; return
+    default: break
+    }
+    if i.role == "AXListMarker" || SKIP.contains(i.role) || i.role == "AXWebArea" || i.role == "AXTextArea" { return }
+    if i.sub == "AXSuperscriptStyleGroup" {                                  // 10 to the power 6 and square metres count; a footnote is a link
+      var t = "", a = "", d = false
+      for k in i.kids { if str(k, "AXRole") == "AXLink" { return }; cellText(k, head, depth + 1, &t, &a, &d) }
+      if !t.isEmpty { out += "^" + t }
+      return
+    }
+    let inline = i.role == "AXLink" || INLINE.contains(i.sub)
+    if !inline && !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
+    for k in i.kids { cellText(k, head, depth + 1, &out, &alt, &deep) }
+    if !inline && !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
+  }
+  func span(_ e: AXUIElement, _ n: String) -> CFRange? {
+    guard let v = attr(e, n), CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+    var r = CFRange(); return AXValueGetValue(v as! AXValue, .cfRange, &r) && r.location >= 0 && r.length > 0 && r.length < 1000 ? r : nil
+  }
+  // false: only used to lay out the page, so its words are read like any others
+  func table(_ e: AXUIElement, _ i: Info, _ zones: [String], _ path: [Int], _ names: String) -> Bool {
+    var rows = i.kids.filter { str($0, "AXRole") == "AXRow" }
+    if rows.isEmpty { rows = (attr(e, "AXRows") as? [AXUIElement]) ?? [] }
+    let heads = (attr(e, "AXColumnHeaderUIElements") as? [AXUIElement]) ?? []
+    var made: [Block] = [], wide = 0, longest = 0, headed = false, deep = false
+    nextId += 1
+    let id = nextId
+    for (n, row) in rows.prefix(600).enumerated() {
+      if nodes > 25000 || Date() > until { break }
+      var cells: [[String: Any]] = [], at = 0
+      for c in kids(row) where Walk.CELL.contains(str(c, "AXRole")) {
+        let d = str(c, "AXRoleDescription").lowercased(), top = d == "column header" || heads.contains { CFEqual($0, c) }, side = d == "row header"
+        var t = "", alt = ""
+        cellText(c, top, 0, &t, &alt, &deep)
+        if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { t = alt }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        let col = span(c, "AXColumnIndexRange") ?? CFRange(location: at, length: 1), down = span(c, "AXRowIndexRange")
+        at = col.location + col.length
+        wide = max(wide, at); longest = max(longest, t.count); headed = headed || top
+        cells.append(["t": t, "c": col.location, "s": col.length, "d": down?.length ?? 1, "h": top ? 1 : side ? 2 : 0])
+      }
+      let words = cells.compactMap { $0["t"] as? String }.filter { !$0.isEmpty }.joined(separator: " ").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+      if !words.isEmpty { made.append(Block(kind: "tr", level: n, text: words, links: 0, zones: zones, path: path + [id], names: names, el: row, range: nil, cells: cells, table: id, caption: i.title)) }
+    }
+    if deep || made.count < 2 || wide < 2 || (!headed && longest > 400) { return false }
+    blocks += made
+    return true
   }
 
   func go(_ e: AXUIElement, _ kind: String, _ level: Int, _ zones: [String], _ path: [Int], _ names: String, _ inLink: Bool) {
@@ -247,6 +363,12 @@ final class Walk {
     }
     // anything else starts its own block
     flush(kind, level, zones, path, names)
+    if i.role == "AXTable" {
+      let own = String((names + " " + i.names.trimmingCharacters(in: .whitespaces)).suffix(500))
+      if table(e, i, zones, path, own) { return }
+      for r in i.kids where str(r, "AXRole") == "AXRow" { go(r, "p", 0, zones, path, own, false) }
+      return
+    }
     var z = zones, k = kind, l = level
     if let name = ZONE[i.sub] { z.append(name) }
     if pdf && i.sub == "AXLandmarkBanner" { return }                          // the viewer's own notices
@@ -308,14 +430,17 @@ func handle(_ m: [String: Any]) {
       if Date() > until { break }
       autoreleasepool {
         guard let page = doc.page(at: n) else { return }
-        let box = page.bounds(for: .cropBox)
+        let box = page.bounds(for: .cropBox), chars = (page.string ?? "") as NSString
         guard let all = page.selection(for: box), box.height > 0 else { return }
         for s in all.selectionsByLine() {
           guard let t = s.string, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
           let r = s.bounds(for: page)
           var size = 0.0, bold = false
           if let a = s.attributedString, a.length > 0, let f = a.attribute(.font, at: a.length / 2, effectiveRange: nil) as? NSFont { size = Double(f.pointSize); bold = f.fontDescriptor.symbolicTraits.contains(.bold) || f.fontName.lowercased().contains("bold") }
-          lines.append(["t": t, "p": n + 1, "y": Double((box.maxY - r.maxY) / box.height), "h": Double(r.height / box.height), "x": Double((r.minX - box.minX) / box.width), "w": Double(r.width / box.width), "s": (size * 2).rounded() / 2, "b": bold])
+          var one: [String: Any] = ["t": t, "p": n + 1, "y": Double((box.maxY - r.maxY) / box.height), "h": Double(r.height / box.height), "x": Double((r.minX - box.minX) / box.width), "w": Double(r.width / box.width), "s": (size * 2).rounded() / 2, "b": bold]
+          let bits = pieces(s, page, chars, size > 0 ? size : Double(r.height))
+          if bits.count > 1 { one["bits"] = bits.map { ["t": $0.t, "x": ($0.x - Double(box.minX)) / Double(box.width), "w": $0.w / Double(box.width)] as [String: Any] } }
+          lines.append(one)
         }
       }
     }
@@ -352,7 +477,9 @@ func handle(_ m: [String: Any]) {
     if page == nil, let big = walk.blocks.max(by: { $0.text.count < $1.text.count }), let a = scroller(big.el).flatMap({ frame($0) }) { view = view.intersection(a) }
     reply(["id": id, "selected": selected, "password": walk.password, "nodes": walk.nodes, "pdf": paper != nil, "inside": inside, "height": view.height, "images": walk.images, "blocks": walk.blocks.enumerated().map { (i, b) -> [String: Any] in
       let f = place(i, 0)
-      return ["k": b.kind, "l": b.level, "t": b.text, "links": b.links, "z": b.zones, "p": b.path, "n": b.names, "y": (f?.minY ?? -99999) - view.minY, "h": f?.height ?? 0]
+      var o: [String: Any] = ["k": b.kind, "l": b.level, "t": b.text, "links": b.links, "z": b.zones, "p": b.path, "n": b.names, "y": (f?.minY ?? -99999) - view.minY, "h": f?.height ?? 0]
+      if let c = b.cells { o["cells"] = c; o["tb"] = b.table; o["cap"] = b.caption }
+      return o
     }])
   case "where":                     // where one block is in the visible part now, from its top edge
     let i = (m["block"] as? NSNumber)?.intValue ?? -1

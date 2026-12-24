@@ -22,6 +22,7 @@ function wanted(text) {
   if (/\b(?:what(?:'s| is| are)?|which|list|tell me|name)\b.*\b(?:sections|parts|headings|chapters|topics)\b/.test(t)) return { list: true };
   if (/\b(?:main|key|important|most important|big) (?:points?|parts?|ideas?|bits?|stuff|things?)\b|\b(?:skim|the gist|quick version|short version|highlights)\b/.test(t)) return { gist: true };
   if (/\b(?:only|just) (?:read )?(?:me )?(?:the )?(?:headings|headlines|titles|section names)\b|^read (?:me )?(?:the )?(?:headings|headlines)$/.test(t)) return { heads: true };
+  if ((m = new RegExp(`\\b(?:(${N}) )?tables?\\b(?! of contents\\b)(?: (?:number )?(${N})\\b)?`).exec(t)) && /\b(?:read|reed|red|reading|hear|start|begin|go|jump|move|to|say|tell)\b/.test(t) && !/\b(?:except|without|skip(?! to)|don't|do not|leave|leaving|about|time ?table)\b/.test(t)) return { table: num(m[1] || m[2]) || 0, only };
   if ((m = /\b(?:except|apart from|but not|but skip|without|leave out|leaving out|don't read|do not read)(?: for)? (.{3,})$/.exec(t))) return { without: trim(m[1]) };
   if (/\b(?:whole|entire|everything|all of (?:it|this)|from (?:the )?(?:very )?(?:top|beginning|start)|(?:start|begin) (?:at|from) (?:the )?(?:very )?(?:top|beginning))\b/.test(t)) return { whole: true };
   if ((m = new RegExp(`\\b(?:this|that|current) (section|part|chapter|paragraph|bit)\\b`).exec(t))) return { here: true, unit: /para/.test(m[1]) ? 'paragraph' : 'section' };
@@ -128,6 +129,12 @@ function decide(lines, want, { title = '', askLong = true, speed = 1, here = 0 }
     return p ? part({ title: 'that', ...p }, true) : all;
   }
   if (want.thisPage && here && lines[here] && lines[here].page) want = { page: lines[here].page, only: true };
+  if (want.table !== undefined) {                            // the one you see, or the one you count to
+    const t = [];
+    lines.forEach((l, i) => { if (!l.table) return; const p = t[t.length - 1]; if (p && p.id === l.table) p.to = i + 1; else t.push({ id: l.table, at: i, to: i + 1, title: 'the table' }); });
+    const p = want.table < 0 ? t[t.length - 1] : want.table ? t[want.table - 1] : t.find((x) => x.to > here) || t[t.length - 1];
+    return p ? part(p, want.only) : question(t.length ? `I can find only ${t.length} table${t.length > 1 ? 's' : ''}.` : "I can't find a table here.", parts);
+  }
   if (want.page) {
     const a = lines.findIndex((l) => l.page >= want.page), b = lines.findIndex((l) => l.page > want.page);
     if (a >= 0) return part({ at: a, to: b < 0 ? end : b, title: 'that' }, want.only);

@@ -56,7 +56,7 @@ function spellOut(text) {
   for (const [re, w] of SHORT) t = t.replace(re, w);
   return t
     .replace(/(\d),(?=\d{3})/g, '$1')
-    .replace(/(US\$|RM|[$£€¥]) ?(\d+(?:\.\d+)?)(?: ?(million|billion|trillion|thousand|[kmb])\b)?/gi, (_m, c, n, big) => {
+    .replace(/(US\$|\bRM|[$£€¥]) ?(\d+(?:\.\d+)?)(?: ?(million|billion|trillion|thousand|[kmb])\b)?/gi, (_m, c, n, big) => {
       const size = { k: 'thousand', m: 'million', b: 'billion' }[(big || '').toLowerCase()] || big || '';
       const cents = !size && /^(\d+)\.(\d\d)$/.exec(n);
       const name = MONEY[c.toUpperCase()] || MONEY[c];

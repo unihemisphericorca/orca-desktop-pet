@@ -6,7 +6,7 @@ const END_HEADING = /^(?:related(?: \w+)*|read (?:more|next)|more (?:from|storie
 const SCRAP = /^(?:share|tweet|print|save|copy link|listen|advert\w*|sponsored(?: content)?|read more.*|read also.*|also read.*|see also:.*|click here.*|sign (?:up|in).*|log in.*|subscribe.*|follow us.*|getty images.*|image(?: source| credit)?:.*|photo(?: credit| by)?\b.*|credit:.*|illustration:.*|by [\w.' -]{3,40}|(?:updated|published|posted|last updated)\b.*|\d+ min(?:ute)?s? read|\d+ comments?|edit|\[edit\]|continue reading.*|found this article interesting.*|this entry was posted.*|in this article:?|(?:\d{1,2} \w+ \d{4} )?by [A-Z].{3,60}|skip (?:to|past) .*|we use cookies.*|all rights reserved.*|©.*)$/i;
 
 const count = (s) => s.replace(/\s/g, '').length;
-const real = (b) => b.k !== 'h' && count(b.t) >= 60 && b.links / b.t.length < 0.4 && /[.!?:;,"”)]/.test(b.t);
+const real = (b) => b.k !== 'h' && b.k !== 'tr' && count(b.t) >= 60 && b.links / b.t.length < 0.4 && /[.!?:;,"”)]/.test(b.t);
 const dropped = (b, figures) => b.z.some((z) => SKIP_ZONE.has(z) && !(figures && z === 'figure')) || SKIP_NAME.test(b.n);
 
 // A name, unit or footnote in its own little box cuts a sentence in two. Pieces that share a container and do not
@@ -16,7 +16,7 @@ function mend(all) {
   const within = (a, b) => a.every((id, i) => b[i] === id);
   for (const b of all) {
     const a = out[out.length - 1];
-    const joined = a && a.k !== 'h' && b.k !== 'h' && a.k === b.k && (within(a.p, b.p) || within(b.p, a.p) || (a.home && within(a.home, b.p)));
+    const joined = a && a.k !== 'tr' && a.k !== 'h' && b.k !== 'h' && a.k === b.k && (within(a.p, b.p) || within(b.p, a.p) || (a.home && within(a.home, b.p)));
     if (joined && (/^[,.;:)\]’”%]/.test(b.t) || (!/[.!?:”"]$/.test(a.t) && (/^[\p{Ll}(]/u.test(b.t) || /^[\p{Ll}(,]/u.test(a.t) || count(a.t) < 40 || count(b.t) < 12)))) {
       if (within(b.p, a.p)) a.home = b.p; else if (!a.home) a.home = a.p;
       a.t += (/^[,.;:)\]’”%]/.test(b.t) ? '' : ' ') + b.t; a.links += b.links;
@@ -66,6 +66,13 @@ function pick(page, pageTitle = '') {
     if (start) inside.unshift(...body.filter((b) => b.i > head.i && b.i < start.i && real(b) && b.links === 0 && !inside.includes(b)));
   }
 
+  // a table between the paragraphs often has a box of its own beside theirs
+  if (home !== null && inside.length) {
+    const from = inside[0].i, to = inside[inside.length - 1].i, have = new Set(inside);
+    const more = body.filter((b) => b.k === 'tr' && !have.has(b) && ((b.i > from && b.i < to) || b.z.includes('main') || b.z.includes('article')));
+    if (more.length) { inside.push(...more); inside.sort((a, b) => a.i - b.i); }
+  }
+
   const out = [];
   let ended = 0;                                             // level of a heading like "Related", whose section is left out
   for (const b of inside) {
@@ -77,7 +84,9 @@ function pick(page, pageTitle = '') {
       if (!ended && count(t) > 1) out.push({ i: b.i, kind: 'h', l: b.l, text: t });
       continue;
     }
-    if (ended || SCRAP.test(t)) continue;
+    if (ended) continue;
+    if (b.k === 'tr') { out.push({ i: b.i, kind: 'tr', text: t, row: b.row }); continue; }
+    if (SCRAP.test(t)) continue;
     if (b.links / t.length > 0.6) continue;                  // only links: a menu or a "more stories" line
     if (b.k === 'li' ? count(t) < 3 : count(t) < 25 && !/[.!?:”"]$/.test(t)) continue;
     if (out.length && out[out.length - 1].text === t) continue;
